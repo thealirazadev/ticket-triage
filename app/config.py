@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     llm_model: str = ""
     llm_timeout_seconds: float = 30.0
     llm_max_retries: int = 2
+    # Longest provider-requested Retry-After the client will sleep through before
+    # retrying; a longer one fails the call at once.
+    llm_max_retry_after_seconds: float = 30.0
     llm_price_input_per_mtok: float = 0.0
     llm_price_output_per_mtok: float = 0.0
 
