@@ -10,6 +10,15 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 The project is pre-1.0 and ships from `main`; no versioned release has been
 tagged yet. This section records the initial feature set.
 
+### Fixed
+
+- `GET /corrections/export?since=...` no longer fails with a 500 on Postgres:
+  the filter compared the naive parsed `since` with the aware timestamps that
+  `timestamptz` columns return. `since` is now parsed to an aware UTC instant
+  (a value without an offset is read as UTC) and applied in SQL for both the
+  export and `GET /stats`, so it is also no longer shifted by a non-UTC
+  Postgres session time zone.
+
 ### Added
 
 - Ticket ingestion over REST (`POST /tickets`) and a generic email webhook
