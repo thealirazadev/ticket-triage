@@ -247,7 +247,7 @@ Fixed; changing them is a PRD-level change plus a migration (CHECK constraints) 
 All in `services/llm_client.py`, unit-tested against `httpx.MockTransport`:
 
 - **Timeouts**: connect 5s, read `LLM_TIMEOUT_SECONDS` (default 30) on every call. No unbounded waits.
-- **Retries**: on timeout, connection error, 429, or 5xx - up to `LLM_MAX_RETRIES` (default 2) extra attempts with exponential backoff plus jitter (roughly 0.5s then 2s). 4xx other than 429 fails immediately (retrying a bad request wastes money).
+- **Retries**: on timeout, connection error, 429, or 5xx - up to `LLM_MAX_RETRIES` (default 2) extra attempts with exponential backoff plus jitter (roughly 0.5s then 2s). When a 429/5xx carries `retry-after-ms` or `Retry-After` (seconds or an HTTP date), that delay replaces the local backoff; if it exceeds `LLM_MAX_RETRY_AFTER_SECONDS` (default 30) the call fails at once instead of blocking the worker. 4xx other than 429 fails immediately (retrying a bad request wastes money).
 - **Circuit breaker**: in-memory consecutive-failure counter. At `CIRCUIT_FAILURE_THRESHOLD` (default 5) the circuit opens for `CIRCUIT_COOLDOWN_SECONDS` (default 60): the worker skips the provider entirely and marks tickets `needs_human` with `triage_error = "circuit_open"` (cheap, no timeout waits). After cooldown, one trial call: success closes the circuit, failure reopens it. State transitions are logged at WARNING.
 - Trade-off, stated plainly: during an outage tickets accumulate in the human queue rather than waiting invisibly for recovery; they are not auto-re-triaged (see `docs/decisions.md`). Ingestion never touches the provider, so `POST /tickets` stays fast and available throughout.
 
@@ -277,6 +277,7 @@ External dependencies at runtime: the LLM provider API (network) and the databas
 | `LLM_MODEL`                | yes      | -                           | Model id sent to the provider.                     |
 | `LLM_TIMEOUT_SECONDS`      | no       | `30`                        | Read timeout per provider call.                    |
 | `LLM_MAX_RETRIES`          | no       | `2`                         | Extra attempts on timeout/429/5xx.                 |
+| `LLM_MAX_RETRY_AFTER_SECONDS` | no    | `30`                      | Longest provider `Retry-After` the client waits out; longer fails the call at once. |
 | `LLM_PRICE_INPUT_PER_MTOK` | no       | `0`                         | USD per 1M input tokens, for cost rows.            |
 | `LLM_PRICE_OUTPUT_PER_MTOK`| no       | `0`                         | USD per 1M output tokens.                          |
 | `DATABASE_URL`             | no       | `sqlite:///./data/tickets.db` | SQLAlchemy URL; Postgres in prod.                |

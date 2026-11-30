@@ -10,6 +10,14 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 The project is pre-1.0 and ships from `main`; no versioned release has been
 tagged yet. This section records the initial feature set.
 
+### Changed
+
+- The provider client honours `retry-after-ms` and `Retry-After` (seconds or
+  HTTP date) on 429 and 5xx responses instead of retrying on its own fixed
+  schedule, which spent retries on calls the provider had already said it
+  would reject. A requested wait above `LLM_MAX_RETRY_AFTER_SECONDS`
+  (default 30) fails the call immediately rather than stalling the worker.
+
 ### Added
 
 - Ticket ingestion over REST (`POST /tickets`) and a generic email webhook
