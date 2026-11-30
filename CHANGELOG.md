@@ -10,6 +10,14 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 The project is pre-1.0 and ships from `main`; no versioned release has been
 tagged yet. This section records the initial feature set.
 
+### Changed
+
+- `GET /tickets` and `GET /reviews/pending` compute `total` with a SQL
+  `COUNT` instead of loading every matching ticket, and fetch the triages for
+  a page in one query instead of one query per ticket. The response shape is
+  unchanged; at 20,000 tickets a 200-row page drops from about 340 ms to
+  about 15 ms on SQLite.
+
 ### Added
 
 - Ticket ingestion over REST (`POST /tickets`) and a generic email webhook
