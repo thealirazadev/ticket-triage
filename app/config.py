@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     default_queue: str = "general"
     worker_enabled: bool = True
     worker_poll_seconds: float = 2.0
+    # How long a worker's claim on a ticket is honoured before another worker may
+    # retake it. Must comfortably exceed the worst-case classify + repair time.
+    worker_claim_ttl_seconds: float = 300.0
 
     # Circuit breaker
     circuit_failure_threshold: int = 5
