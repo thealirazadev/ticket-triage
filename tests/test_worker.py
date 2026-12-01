@@ -46,7 +46,7 @@ def test_received_becomes_triaged_with_queue(db, settings, make_llm_client):
     triage = db.query(Triage).filter_by(ticket_id=ticket.id).one()
     assert triage.intent == "account_access"
     assert triage.attempts == 1
-    assert triage.prompt_version == "1"
+    assert triage.prompt_version == "2"
 
 
 def test_p1_routes_to_urgent(db, settings, make_llm_client):
