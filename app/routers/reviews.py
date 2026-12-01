@@ -9,10 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.deps import get_db, require_api_key, settings_dep
+from app.deps import get_db, parse_since, require_api_key, settings_dep
 from app.errors import InvalidStateError, NotFoundError
 from app.models import Correction, Ticket, utcnow
-from app.routers.stats import _parse_since
 from app.routers.tickets import count_rows, ticket_detail, ticket_list_items
 from app.schemas.reviews import CorrectRequest
 from app.schemas.tickets import TicketListOut, TicketOut
@@ -109,5 +108,5 @@ def export_corrections(
     since: str | None = Query(default=None),
 ) -> StreamingResponse:
     """Stream gold-labeled tickets (approved + corrected) as JSONL."""
-    since_dt = _parse_since(since)
+    since_dt = parse_since(since)
     return StreamingResponse(export_lines(db, since_dt), media_type="application/x-ndjson")

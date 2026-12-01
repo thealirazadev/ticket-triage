@@ -18,6 +18,12 @@ tagged yet. This section records the initial feature set.
   conditional update before calling the provider and only write while they
   hold the claim; abandoned claims are retaken after
   `WORKER_CLAIM_TTL_SECONDS` (default 300). Adds migration `0004`.
+- `GET /corrections/export?since=...` no longer fails with a 500 on Postgres:
+  the filter compared the naive parsed `since` with the aware timestamps that
+  `timestamptz` columns return. `since` is now parsed to an aware UTC instant
+  (a value without an offset is read as UTC) and applied in SQL for both the
+  export and `GET /stats`, so it is also no longer shifted by a non-UTC
+  Postgres session time zone.
 
 ### Changed
 
