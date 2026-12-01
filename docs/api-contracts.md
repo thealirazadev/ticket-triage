@@ -1,6 +1,6 @@
 # ticket-triage - API Contracts
 
-Base URL: `http://127.0.0.1:8000`. All bodies are JSON (`application/json`) except the corrections export, which streams `application/x-ndjson`. Timestamps are ISO-8601 UTC. Every response carries an `X-Request-ID` header for log correlation. Changes to this contract land together with the code and tests that implement them.
+Base URL: `http://127.0.0.1:8000`. All bodies are JSON (`application/json`) except the corrections export, which streams `application/x-ndjson`. Timestamps are ISO-8601 UTC. Every response carries an `X-Request-ID` header for log correlation. A request's own `X-Request-ID` is reused when it is 1 to 128 characters of letters, digits, `.`, `_`, `:` or `-`; any other value is replaced with a generated id. Changes to this contract land together with the code and tests that implement them.
 
 ## Authentication
 
