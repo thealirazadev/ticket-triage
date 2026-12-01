@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import sys
 from contextvars import ContextVar
 
@@ -16,6 +17,23 @@ _RESERVED = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__.keys()) |
     "asctime",
     "taskName",
 }
+
+
+# Extra fields that carry free text derived from a ticket (the classifier logs a
+# truncated snippet of invalid model output, which usually restates the ticket).
+# These, and exception text, are passed through redact() before they are written.
+_FREE_TEXT_FIELDS = frozenset({"snippet"})
+
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Nine to nineteen digits with optional short separators: phone numbers, card
+# numbers, and account numbers. Shorter runs (order numbers, years, line
+# numbers in a traceback) are left alone.
+_LONG_NUMBER = re.compile(r"(?<!\w)\+?\d(?:[ ().-]{0,2}\d){8,18}(?!\w)")
+
+
+def redact(text: str) -> str:
+    """Mask email addresses and long digit runs in free text bound for a log."""
+    return _LONG_NUMBER.sub("[number]", _EMAIL.sub("[email]", text))
 
 
 def bind_context(**fields: object) -> object:
@@ -43,9 +61,13 @@ class JsonFormatter(logging.Formatter):
         payload.update(_context.get() or {})
         for key, value in record.__dict__.items():
             if key not in _RESERVED:
+                if key in _FREE_TEXT_FIELDS and isinstance(value, str):
+                    value = redact(value)
                 payload[key] = value
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            # Exception messages can quote input values (pydantic errors echo
+            # input_value), so they get the same masking as snippets.
+            payload["exception"] = redact(self.formatException(record.exc_info))
         return json.dumps(payload, default=str)
 
 

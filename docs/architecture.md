@@ -18,7 +18,8 @@ ticket-triage is a single FastAPI process with one background worker thread. HTT
                                  |  (request cycle ends here)
                                  v
    worker (single thread, polls every WORKER_POLL_SECONDS)
-          ->  pick oldest "received" ticket
+          ->  claim oldest unclaimed "received" ticket (conditional UPDATE of
+          |   claimed_at, committed before any provider call)
           ->  classify   (services/classifier.py)
           |       build prompt (app/prompts.py, PROMPT_VERSION)
           |       call provider (services/llm_client.py: timeout, retries,
@@ -154,6 +155,7 @@ Five tables, all keyed by `uuid4().hex` TEXT ids except `routing_rules` (small, 
 | queue         | TEXT NULL | assigned queue name; null until triage                             |
 | triage_error  | TEXT NULL | why triage fell back: `parse_failed`, `provider_error`, `circuit_open`; NULL on a `needs_human` ticket when an unexpected internal error stopped triage (the traceback is in the log) |
 | created_at    | TIMESTAMP | UTC                                                                |
+| claimed_at    | TIMESTAMP NULL | set when a worker claims a `received` ticket, cleared when it leaves `received`; a claim older than `WORKER_CLAIM_TTL_SECONDS` is treated as abandoned and retaken |
 | updated_at    | TIMESTAMP | UTC                                                                |
 
 Status transitions: `received -> triaged`, `received -> needs_human`, `triaged -> approved`, `triaged -> corrected`, `needs_human -> corrected`. Nothing else; endpoints guard with `409 invalid_state`.
@@ -247,7 +249,7 @@ Fixed; changing them is a PRD-level change plus a migration (CHECK constraints) 
 All in `services/llm_client.py`, unit-tested against `httpx.MockTransport`:
 
 - **Timeouts**: connect 5s, read `LLM_TIMEOUT_SECONDS` (default 30) on every call. No unbounded waits.
-- **Retries**: on timeout, connection error, 429, or 5xx - up to `LLM_MAX_RETRIES` (default 2) extra attempts with exponential backoff plus jitter (roughly 0.5s then 2s). 4xx other than 429 fails immediately (retrying a bad request wastes money).
+- **Retries**: on timeout, connection error, 429, or 5xx - up to `LLM_MAX_RETRIES` (default 2) extra attempts with exponential backoff plus jitter (roughly 0.5s then 2s). When a 429/5xx carries `retry-after-ms` or `Retry-After` (seconds or an HTTP date), that delay replaces the local backoff; if it exceeds `LLM_MAX_RETRY_AFTER_SECONDS` (default 30) the call fails at once instead of blocking the worker. 4xx other than 429 fails immediately (retrying a bad request wastes money).
 - **Circuit breaker**: in-memory consecutive-failure counter. At `CIRCUIT_FAILURE_THRESHOLD` (default 5) the circuit opens for `CIRCUIT_COOLDOWN_SECONDS` (default 60): the worker skips the provider entirely and marks tickets `needs_human` with `triage_error = "circuit_open"` (cheap, no timeout waits). After cooldown, one trial call: success closes the circuit, failure reopens it. State transitions are logged at WARNING.
 - Trade-off, stated plainly: during an outage tickets accumulate in the human queue rather than waiting invisibly for recovery; they are not auto-re-triaged (see `docs/decisions.md`). Ingestion never touches the provider, so `POST /tickets` stays fast and available throughout.
 
@@ -277,13 +279,17 @@ External dependencies at runtime: the LLM provider API (network) and the databas
 | `LLM_MODEL`                | yes      | -                           | Model id sent to the provider.                     |
 | `LLM_TIMEOUT_SECONDS`      | no       | `30`                        | Read timeout per provider call.                    |
 | `LLM_MAX_RETRIES`          | no       | `2`                         | Extra attempts on timeout/429/5xx.                 |
+| `LLM_MAX_RETRY_AFTER_SECONDS` | no    | `30`                      | Longest provider `Retry-After` the client waits out; longer fails the call at once. |
 | `LLM_PRICE_INPUT_PER_MTOK` | no       | `0`                         | USD per 1M input tokens, for cost rows.            |
 | `LLM_PRICE_OUTPUT_PER_MTOK`| no       | `0`                         | USD per 1M output tokens.                          |
+| `LLM_MAX_OUTPUT_TOKENS`    | no       | `1024`                      | Cap on generated tokens per call; `0` = no cap.    |
+| `LLM_MAX_TOKENS_PARAM`     | no       | `max_tokens`                | Field the cap is sent as: `max_tokens`, `max_completion_tokens` or `none`. |
 | `DATABASE_URL`             | no       | `sqlite:///./data/tickets.db` | SQLAlchemy URL; Postgres in prod.                |
 | `API_KEY`                  | no       | (unset)                     | When set, all routes except `/health` require it.  |
 | `DEFAULT_QUEUE`            | no       | `general`                   | Queue for no-match routing and `needs_human`.      |
 | `WORKER_ENABLED`           | no       | `true`                      | Start the triage worker thread.                    |
 | `WORKER_POLL_SECONDS`      | no       | `2`                         | Worker poll interval.                              |
+| `WORKER_CLAIM_TTL_SECONDS` | no       | `300`                       | Age after which a worker's ticket claim is treated as abandoned and retaken. |
 | `CIRCUIT_FAILURE_THRESHOLD`| no       | `5`                         | Consecutive failures before the circuit opens.     |
 | `CIRCUIT_COOLDOWN_SECONDS` | no       | `60`                        | How long the circuit stays open.                   |
 | `EVAL_REGRESSION_THRESHOLD`| no       | `0.02`                      | Allowed metric drop vs baseline.                   |

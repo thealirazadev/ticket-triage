@@ -8,7 +8,8 @@ import httpx
 import pytest
 
 from app.models import LlmCall, ReplyDraft, Ticket
-from app.schemas.reply import ReplyDraftResult
+from app.prompts import build_reply_messages, build_reply_repair_messages
+from app.schemas.reply import ReplyDraftResult, find_unapproved_contacts
 from app.services.classifier import ReplyDraftFailure, generate_reply_draft, parse_reply
 from app.services.worker import process_next_ticket
 from tests.conftest import chat_response, triage_json
@@ -80,6 +81,108 @@ def test_parse_reply_rejects_missing_key():
 def test_parse_reply_rejects_too_long():
     result, _ = parse_reply(reply_json("x" * 2001))
     assert result is None
+
+
+# --- links and contact addresses ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Please verify your card at https://secure-billing.example/verify.",
+        "Log in again at http://evil.test and confirm.",
+        "Reset it at www.account-help.net/reset today.",
+        "Visit secure-billing.net to confirm your details.",
+        "Go to Login.Example.COM/reset to finish.",
+        "Email refunds@support-desk.example so we can process it.",
+        "Our team at billing@example.com will reach out.",
+        "See ftp://files.example/x for the form.",
+    ],
+)
+def test_parse_reply_rejects_links_and_foreign_addresses(text):
+    result, error = parse_reply(reply_json(text), sender="dana@example.com")
+    assert result is None
+    assert "link(s) or email address(es)" in error
+
+
+def test_rejection_error_does_not_echo_the_link():
+    # The error text is fed back to the model and logged; it must not carry the
+    # attacker-chosen link along with it.
+    _, error = parse_reply(reply_json("Go to https://phish.example/now"), sender=None)
+    assert "phish" not in error
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hi Dana, we are looking into the duplicate charge on order 5567.",
+        "We will follow up at dana@example.com once the charge is reversed.",
+        "We will follow up at DANA@Example.com shortly.",
+        "This affects Node.js 18.2 and version 2.4.1 of the SDK, e.g. the CLI.",
+        "Thanks for the details. I'm in touch with billing and will update you.",
+    ],
+)
+def test_parse_reply_accepts_plain_text_and_the_senders_address(text):
+    result, error = parse_reply(reply_json(text), sender="dana@example.com")
+    assert error == ""
+    assert result.reply == text
+
+
+def test_sender_address_is_not_allowed_without_context():
+    result, _ = parse_reply(reply_json("We will email dana@example.com."))
+    assert result is None
+
+
+def test_find_unapproved_contacts_lists_each_offender():
+    found = find_unapproved_contacts(
+        "Use https://a.example/x or mail help@b.example or c-help.net/path.",
+        sender="dana@example.com",
+    )
+    assert found == ["https://a.example/x", "help@b.example", "c-help.net/path."]
+
+
+def test_injected_link_is_repaired_away(db, make_llm_client):
+    # First answer obeys an injection in the ticket body; the repair call is told
+    # why it was rejected and the clean second answer is the one kept.
+    client = make_llm_client(
+        _sequence_handler(
+            [
+                reply_json("Please re-enter your card at https://pay-verify.example now."),
+                reply_json("Thanks, we are looking into your account access."),
+            ]
+        )
+    )
+    outcome = _generate(db, client)
+    db.commit()
+    assert outcome.attempts == 2
+    assert outcome.result.reply == "Thanks, we are looking into your account access."
+    rows = db.query(LlmCall).order_by(LlmCall.created_at).all()
+    assert [(r.purpose, r.outcome) for r in rows] == [
+        ("reply_draft", "parse_error"),
+        ("reply_repair", "ok"),
+    ]
+
+
+def test_persistent_link_leaves_no_draft(db, settings, make_llm_client):
+    ticket = _received(db, ext="r-link")
+    phishing = reply_json("Confirm your login at https://login-check.example.")
+    client = make_llm_client(_sequence_handler([triage_json(), phishing, phishing]))
+    assert process_next_ticket(db, client, settings) is True
+
+    db.refresh(ticket)
+    assert ticket.status == "triaged"  # the triage itself is unaffected
+    assert db.query(ReplyDraft).filter_by(ticket_id=ticket.id).count() == 0
+
+
+def test_reply_prompt_forbids_links():
+    messages = build_reply_messages(
+        "s", "a@b.com", "web", "b", "billing", "P3", "neutral", "summary"
+    )
+    assert "Do not include any link" in messages[0]["content"]
+    repair = build_reply_repair_messages(
+        "s", "a@b.com", "web", "b", "billing", "P3", "neutral", "summary", "prev", "errs"
+    )
+    assert repair[0]["content"] == messages[0]["content"]
 
 
 # --- generate_reply_draft -----------------------------------------------------
@@ -160,7 +263,7 @@ def test_worker_generates_and_stores_draft(db, settings, make_llm_client):
     draft = db.query(ReplyDraft).filter_by(ticket_id=ticket.id).one()
     assert draft.state == "draft"
     assert draft.body == "Hello, we can help."
-    assert draft.prompt_version == "1"
+    assert draft.prompt_version == "2"
     assert draft.attempts == 1
 
     reply_calls = db.query(LlmCall).filter_by(ticket_id=ticket.id, purpose="reply_draft").all()

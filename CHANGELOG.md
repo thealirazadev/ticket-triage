@@ -12,12 +12,26 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- Running more than one triage worker against the same database (several
+  uvicorn processes or replicas) no longer classifies a ticket twice or lets
+  one worker overwrite another's result. Workers now claim a ticket with a
+  conditional update before calling the provider and only write while they
+  hold the claim; abandoned claims are retaken after
+  `WORKER_CLAIM_TTL_SECONDS` (default 300). Adds migration `0004`.
 - `GET /corrections/export?since=...` no longer fails with a 500 on Postgres:
   the filter compared the naive parsed `since` with the aware timestamps that
   `timestamptz` columns return. `since` is now parsed to an aware UTC instant
   (a value without an offset is read as UTC) and applied in SQL for both the
   export and `GET /stats`, so it is also no longer shifted by a non-UTC
   Postgres session time zone.
+
+### Changed
+
+- The provider client honours `retry-after-ms` and `Retry-After` (seconds or
+  HTTP date) on 429 and 5xx responses instead of retrying on its own fixed
+  schedule, which spent retries on calls the provider had already said it
+  would reject. A requested wait above `LLM_MAX_RETRY_AFTER_SECONDS`
+  (default 30) fails the call immediately rather than stalling the worker.
 
 ### Added
 

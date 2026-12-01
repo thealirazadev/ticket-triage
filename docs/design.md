@@ -64,7 +64,7 @@ verdict: PASS  (threshold 0.02; largest drop: intent accuracy -0.01)
 
 ## Log line design
 
-One JSON object per line: `timestamp`, `level`, `logger`, `message`, then context fields (`request_id`, `route`, `status_code`, `duration_ms`, `ticket_id`, `error_code`, `llm_outcome`, `circuit_state`). Messages are short and grep-stable (`ticket triaged`, `circuit opened`); variability lives in the fields. No ticket content, no secrets, no multi-line entries.
+One JSON object per line: `timestamp`, `level`, `logger`, `message`, then context fields (`request_id`, `route`, `status_code`, `duration_ms`, `ticket_id`, `error_code`, `llm_outcome`, `circuit_state`). Messages are short and grep-stable (`ticket triaged`, `circuit opened`); variability lives in the fields. No ticket content, no secrets, no multi-line entries. The one free-text field, `snippet` (truncated invalid model output, which often restates the ticket), and any `exception` text have email addresses and 9-19 digit numbers masked as `[email]` and `[number]`, and the database engine hides bound SQL parameters so a failed write never prints ticket text into a traceback.
 
 ## Accessibility baseline
 
