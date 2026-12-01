@@ -2,6 +2,7 @@
 routers, and the worker lifespan."""
 
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 from uuid import uuid4
@@ -16,6 +17,19 @@ from app.routers import health, reply, reviews, rules, stats, tickets, webhooks
 from app.services.worker import Worker
 
 log = logging.getLogger("app.request")
+
+# A client-supplied X-Request-ID is copied onto every log line of the request and
+# echoed back, so only short, plain ids are kept (UUIDs, hex, ULIDs, trace ids).
+# Anything longer or with other characters is replaced with a fresh id rather
+# than written to the logs.
+_REQUEST_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+
+
+def resolve_request_id(supplied: str | None) -> str:
+    """Return the caller's request id when it is safe to log, else a new one."""
+    if supplied is not None and _REQUEST_ID.fullmatch(supplied):
+        return supplied
+    return uuid4().hex
 
 
 @asynccontextmanager
@@ -47,7 +61,7 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
-        request_id = request.headers.get("X-Request-ID") or uuid4().hex
+        request_id = resolve_request_id(request.headers.get("X-Request-ID"))
         token = bind_context(request_id=request_id, route=request.url.path)
         started = time.monotonic()
         try:
