@@ -296,6 +296,13 @@ ticket keeps its triage with no draft rather than storing garbage. Draft
 generation records its own cost/latency as `llm_calls` rows, reported separately
 from triage.
 
+A generated draft may not contain links, web addresses, or email addresses
+(other than the ticket sender's own). The ticket body is customer-controlled, so
+a prompt injection or a hallucination could otherwise plant a phishing link or a
+look-alike support address in a draft a reviewer approves. Such a draft fails
+validation like malformed output: one repair call, then no draft. Reviewers can
+still add a link when they edit the draft.
+
 ```bash
 curl http://127.0.0.1:8000/tickets/<id>/reply          # fetch the draft
 

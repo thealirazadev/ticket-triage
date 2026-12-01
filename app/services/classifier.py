@@ -74,9 +74,12 @@ def parse_triage(content: str) -> tuple[TriageResult | None, str]:
         return None, _format_validation_errors(exc)
 
 
-def parse_reply(content: str) -> tuple[ReplyDraftResult | None, str]:
+def parse_reply(content: str, sender: str | None = None) -> tuple[ReplyDraftResult | None, str]:
     """Parse provider text into a ReplyDraftResult. Returns (result, "") on
-    success or (None, error_description) on any parse/validation failure."""
+    success or (None, error_description) on any parse/validation failure.
+
+    ``sender`` is the ticket's sender address, the only email address a draft
+    may contain; any link or other address is a validation failure."""
     raw = _strip_fences(content)
     try:
         data = json.loads(raw)
@@ -85,7 +88,7 @@ def parse_reply(content: str) -> tuple[ReplyDraftResult | None, str]:
     if not isinstance(data, dict):
         return None, "response was not a JSON object"
     try:
-        return ReplyDraftResult.model_validate(data), ""
+        return ReplyDraftResult.model_validate(data, context={"sender": sender}), ""
     except PydanticValidationError as exc:
         return None, _format_validation_errors(exc)
 
@@ -153,7 +156,7 @@ def generate_reply_draft(
     )
     first = _reply_call(db, client, messages, "reply_draft", ticket_id)
 
-    parsed, errors = parse_reply(first.content)
+    parsed, errors = parse_reply(first.content, sender)
     if parsed is not None:
         return ReplyDraftOutcome(parsed, attempts=1)
 
@@ -167,7 +170,7 @@ def generate_reply_draft(
     )
     second = _reply_call(db, client, repair_messages, "reply_repair", ticket_id)
 
-    parsed, errors = parse_reply(second.content)
+    parsed, errors = parse_reply(second.content, sender)
     if parsed is not None:
         return ReplyDraftOutcome(parsed, attempts=2)
 
