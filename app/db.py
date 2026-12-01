@@ -2,6 +2,8 @@
 
 SQLite is used in dev and needs ``check_same_thread=False`` (the worker thread
 and request threadpool share one engine) and foreign-key enforcement turned on.
+Bound parameters are hidden from error messages so ticket text never reaches a
+log through an exception.
 """
 
 import os
@@ -27,7 +29,11 @@ def make_engine(url: str) -> Engine:
     if url.startswith("sqlite"):
         _ensure_sqlite_dir(url)
         connect_args["check_same_thread"] = False
-    engine = create_engine(url, connect_args=connect_args, future=True)
+    # hide_parameters keeps bound values out of DBAPI error messages. Without it
+    # an IntegrityError or OperationalError raised while writing a ticket embeds
+    # the subject, body, and sender in its text, and that text reaches the logs
+    # through log.exception in the worker and the unhandled-error handler.
+    engine = create_engine(url, connect_args=connect_args, future=True, hide_parameters=True)
     if url.startswith("sqlite"):
 
         @event.listens_for(engine, "connect")

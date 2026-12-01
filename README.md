@@ -296,6 +296,13 @@ ticket keeps its triage with no draft rather than storing garbage. Draft
 generation records its own cost/latency as `llm_calls` rows, reported separately
 from triage.
 
+A generated draft may not contain links, web addresses, or email addresses
+(other than the ticket sender's own). The ticket body is customer-controlled, so
+a prompt injection or a hallucination could otherwise plant a phishing link or a
+look-alike support address in a draft a reviewer approves. Such a draft fails
+validation like malformed output: one repair call, then no draft. Reviewers can
+still add a link when they edit the draft.
+
 ```bash
 curl http://127.0.0.1:8000/tickets/<id>/reply          # fetch the draft
 
@@ -334,7 +341,8 @@ The trade-offs below are the load-bearing ones; the full rationale is in
   classifier makes exactly one repair call carrying the invalid output and the
   errors; a second failure writes no triage row and moves the ticket to
   `needs_human` with `triage_error = "parse_failed"`. Invalid model output is
-  never persisted, only logged as a truncated snippet. Rejected: trusting the
+  never persisted, only logged as a truncated snippet with email addresses and
+  long numbers (phone, card, account) masked. Rejected: trusting the
   model to always return valid JSON, and unbounded repair loops that burn budget
   on a model that cannot recover.
 

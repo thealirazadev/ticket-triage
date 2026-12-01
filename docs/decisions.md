@@ -49,8 +49,14 @@ A restart resumes exactly where it stopped, and because ingestion is idempotent 
 webhook replay cannot enqueue the same ticket twice. FastAPI `BackgroundTasks` would tie work to
 the request lifecycle and lose it on a crash, and a broker would add parallelism and delivery
 guarantees this service does not need at the cost of more infrastructure. The accepted cost is
-serial triage in one process, throughput bounded by the provider round trip, and at-least-once
+serial triage per process, throughput bounded by the provider round trip, and at-least-once
 processing where a crash mid-classification re-runs one ticket.
+
+Each worker claims a ticket with a conditional `UPDATE ... SET claimed_at` before calling the
+provider, and writes its result only while it still holds that claim. Several uvicorn processes or
+replicas sharing one database therefore never pay for the same ticket twice or overwrite each
+other's result. A claim older than `WORKER_CLAIM_TTL_SECONDS` counts as abandoned, so a ticket
+whose worker crashed is retried once the TTL passes rather than immediately on restart.
 
 ## 6. An outage degrades triage, never ingestion
 

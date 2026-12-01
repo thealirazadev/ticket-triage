@@ -132,6 +132,15 @@ class LlmClient:
             cost += output_tokens / 1_000_000 * self._settings.llm_price_output_per_mtok
         return round(cost, 6)
 
+    def _output_cap(self) -> dict[str, int]:
+        """The request field that caps generated tokens, or nothing when the cap
+        is disabled or the provider takes no such field."""
+        param = self._settings.llm_max_tokens_param
+        limit = self._settings.llm_max_output_tokens
+        if param == "none" or limit <= 0:
+            return {}
+        return {param: limit}
+
     def complete(
         self,
         db: Session,
@@ -150,6 +159,7 @@ class LlmClient:
             "messages": messages,
             "temperature": 0,
         }
+        payload.update(self._output_cap())
         started = time.monotonic()
         outcome, content, usage, detail = self._attempt_with_retries(payload)
         latency_ms = int((time.monotonic() - started) * 1000)

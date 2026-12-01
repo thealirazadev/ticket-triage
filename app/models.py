@@ -52,6 +52,9 @@ class Ticket(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="received")
     queue: Mapped[str | None] = mapped_column(String(64), nullable=True)
     triage_error: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Set when a worker takes a received ticket; a claim older than
+    # WORKER_CLAIM_TTL_SECONDS is treated as abandoned and may be retaken.
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
