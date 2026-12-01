@@ -227,7 +227,7 @@ Set the correct labels. Valid from `triaged` or `needs_human`. A full snapshot: 
 
 Gold-labeled tickets as JSONL - the future-eval-data export. Includes `corrected` tickets (labels from the correction) and `approved` tickets (labels from the triage).
 
-- Query params: `since` (optional ISO-8601; filters on the approval/correction time).
+- Query params: `since` (optional ISO-8601; filters on the approval/correction time; a value without an offset is read as UTC).
 - Success `200`, `Content-Type: application/x-ndjson`, one object per line, same field names as `evals/dataset.jsonl`:
 
 ```json
@@ -353,7 +353,7 @@ Atomically replace the entire ordered rule set. Positions are assigned from arra
 
 Operational totals: ticket flow and provider spend.
 
-- Query params: `since` (optional ISO-8601; filters both ticket counts and llm aggregates by `created_at`).
+- Query params: `since` (optional ISO-8601; filters both ticket counts and llm aggregates by `created_at`; a value without an offset is read as UTC).
 - Success `200`:
 
 ```json

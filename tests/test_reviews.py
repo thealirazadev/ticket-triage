@@ -1,10 +1,11 @@
 """Review workflow: pending ordering, approve/correct state machine, export."""
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import uuid4
 
 from app.models import Ticket, Triage
+from app.services.export import export_lines
 
 
 def _triaged(db, ext, *, intent="bug", priority="P3", sentiment="neutral", created_at=None):
@@ -222,3 +223,35 @@ def test_export_empty_database(client):
     response = client.get("/corrections/export")
     assert response.status_code == 200
     assert response.text == ""
+
+
+def test_export_since_with_offset_is_compared_in_utc(client, db):
+    early = _triaged(db, "t-early")
+    late = _triaged(db, "t-late")
+    client.post(f"/tickets/{early.id}/approve")
+    client.post(f"/tickets/{late.id}/approve")
+    # Pin the approval times three hours apart.
+    now = datetime.now(UTC)
+    db.get(Ticket, early.id).updated_at = now - timedelta(hours=3)
+    db.get(Ticket, late.id).updated_at = now
+    db.commit()
+
+    # One hour ago, written in a +05:00 offset: only the later approval qualifies.
+    cutoff = (now - timedelta(hours=1)).astimezone(timezone(timedelta(hours=5)))
+    response = client.get("/corrections/export", params={"since": cutoff.isoformat()})
+    assert response.status_code == 200
+    ids = [json.loads(line)["external_id"] for line in response.text.splitlines()]
+    assert ids == ["t-late"]
+
+
+def test_export_lines_handles_aware_since(client, db, session_factory):
+    # The parsed `since` is aware, while rows come back naive from SQLite and
+    # aware from Postgres; the filter must never compare the two in Python.
+    ticket = _triaged(db, "t-aware")
+    client.post(f"/tickets/{ticket.id}/approve")
+    since = datetime.now(UTC) - timedelta(minutes=5)
+
+    with session_factory() as fresh:  # rows loaded from the database, not cached
+        lines = list(export_lines(fresh, since))
+        assert [json.loads(line)["external_id"] for line in lines] == ["t-aware"]
+        assert list(export_lines(fresh, datetime.now(UTC) + timedelta(minutes=5))) == []
