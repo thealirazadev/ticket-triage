@@ -10,6 +10,15 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 The project is pre-1.0 and ships from `main`; no versioned release has been
 tagged yet. This section records the initial feature set.
 
+### Fixed
+
+- Running more than one triage worker against the same database (several
+  uvicorn processes or replicas) no longer classifies a ticket twice or lets
+  one worker overwrite another's result. Workers now claim a ticket with a
+  conditional update before calling the provider and only write while they
+  hold the claim; abandoned claims are retaken after
+  `WORKER_CLAIM_TTL_SECONDS` (default 300). Adds migration `0004`.
+
 ### Added
 
 - Ticket ingestion over REST (`POST /tickets`) and a generic email webhook
