@@ -167,7 +167,7 @@ def test_main_update_baseline_writes_file(eval_env, tmp_path, capsys):
     )
     assert code == 0
     written = json.loads(baseline.read_text())
-    assert written["prompt_version"] == "1"
+    assert written["prompt_version"] == "2"
     assert set(written["metrics"]) == {"intent", "priority", "sentiment"}
     assert "dataset_sha256" in written
 
