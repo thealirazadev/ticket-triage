@@ -9,9 +9,12 @@ whether a call succeeded at the HTTP level and records its cost/latency.
 
 import json
 import logging
+import math
 import random
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from uuid import uuid4
 
 import httpx
@@ -237,7 +240,20 @@ class LlmClient:
             last_outcome = "timeout" if response.status_code in {408} else "api_error"
             last_detail = f"status={response.status_code}"
             if response.status_code in _RETRYABLE_STATUS and attempt < attempts - 1:
-                self._sleep_backoff(attempt)
+                retry_after = retry_after_seconds(response)
+                if (
+                    retry_after is not None
+                    and retry_after > self._settings.llm_max_retry_after_seconds
+                ):
+                    # The provider says it will refuse calls for longer than we are
+                    # willing to block the worker. Retrying sooner would only earn
+                    # another rejection, so fail now and let the breaker count it.
+                    log.warning(
+                        "provider retry-after exceeds cap",
+                        extra={"status_code": response.status_code, "retry_after_s": retry_after},
+                    )
+                    return last_outcome, None, None, f"{last_detail} retry_after={retry_after:g}s"
+                self._sleep_backoff(attempt, retry_after)
                 continue
             return last_outcome, None, None, last_detail
         return last_outcome, None, None, last_detail
@@ -259,7 +275,49 @@ class LlmClient:
         return content, usage if isinstance(usage, dict) else None
 
     @staticmethod
-    def _sleep_backoff(attempt: int) -> None:
-        # Roughly 0.5s then 2s, with jitter, to avoid hammering a struggling API.
-        base = 0.5 * (4**attempt)
+    def _sleep_backoff(attempt: int, retry_after: float | None = None) -> None:
+        # A server-specified Retry-After wins over the local schedule: retrying
+        # before it only burns an attempt on a guaranteed rejection. Otherwise
+        # roughly 0.5s then 2s. Jitter in both cases, so workers that were
+        # throttled together do not retry in lockstep.
+        base = retry_after if retry_after is not None else 0.5 * (4**attempt)
         time.sleep(base + random.uniform(0, 0.25))
+
+
+def retry_after_seconds(response: httpx.Response) -> float | None:
+    """Return how long the provider asked us to wait, or None if it did not say.
+
+    Reads ``retry-after-ms`` (sent by several chat-completions providers) and the
+    standard ``Retry-After`` header, which is either delay-seconds or an HTTP
+    date. Unparseable, negative, or non-finite values are ignored; a date in the
+    past means "retry now" (0.0).
+    """
+    millis = response.headers.get("retry-after-ms")
+    if millis is not None:
+        seconds = _finite_non_negative(millis)
+        if seconds is not None:
+            return seconds / 1000
+
+    value = response.headers.get("retry-after")
+    if value is None:
+        return None
+    seconds = _finite_non_negative(value)
+    if seconds is not None:
+        return seconds
+    try:
+        when = parsedate_to_datetime(value.strip())
+    except (TypeError, ValueError, IndexError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max((when - datetime.now(UTC)).total_seconds(), 0.0)
+
+
+def _finite_non_negative(raw: str) -> float | None:
+    try:
+        number = float(raw.strip())
+    except ValueError:
+        return None
+    if not math.isfinite(number) or number < 0:
+        return None
+    return number
