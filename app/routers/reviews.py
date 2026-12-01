@@ -12,7 +12,7 @@ from app.config import Settings
 from app.deps import get_db, parse_since, require_api_key, settings_dep
 from app.errors import InvalidStateError, NotFoundError
 from app.models import Correction, Ticket, utcnow
-from app.routers.tickets import ticket_detail, ticket_list_item
+from app.routers.tickets import count_rows, ticket_detail, ticket_list_items
 from app.schemas.reviews import CorrectRequest
 from app.schemas.tickets import TicketListOut, TicketOut
 from app.services.export import export_lines
@@ -41,13 +41,11 @@ def pending_reviews(
     offset: int = Query(default=0, ge=0),
 ) -> TicketListOut:
     """Tickets awaiting review (triaged or needs_human), oldest first."""
-    where = Ticket.status.in_(_PENDING_STATUSES)
-    total = len(db.scalars(select(Ticket).where(where)).all())
-    rows = db.scalars(
-        select(Ticket).where(where).order_by(Ticket.created_at).limit(limit).offset(offset)
-    ).all()
+    stmt = select(Ticket).where(Ticket.status.in_(_PENDING_STATUSES))
+    total = count_rows(db, stmt)
+    rows = db.scalars(stmt.order_by(Ticket.created_at).limit(limit).offset(offset)).all()
     return TicketListOut(
-        tickets=[ticket_list_item(db, t) for t in rows],
+        tickets=ticket_list_items(db, rows),
         total=total,
         limit=limit,
         offset=offset,
