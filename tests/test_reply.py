@@ -160,7 +160,7 @@ def test_worker_generates_and_stores_draft(db, settings, make_llm_client):
     draft = db.query(ReplyDraft).filter_by(ticket_id=ticket.id).one()
     assert draft.state == "draft"
     assert draft.body == "Hello, we can help."
-    assert draft.prompt_version == "1"
+    assert draft.prompt_version == "2"
     assert draft.attempts == 1
 
     reply_calls = db.query(LlmCall).filter_by(ticket_id=ticket.id, purpose="reply_draft").all()
