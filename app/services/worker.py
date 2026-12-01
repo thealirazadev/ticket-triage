@@ -1,16 +1,19 @@
-"""The single background worker: poll for received tickets and triage them.
+"""The background worker: poll for received tickets and triage them.
 
 The `received` status is the queue: on restart, unprocessed tickets are picked
-up again. One poisoned ticket is contained (logged, moved to needs_human) and
-never kills or stalls the loop. There is no asyncio and no broker; the loop is a
-plain daemon thread.
+up again. Each ticket is claimed with a conditional UPDATE before any provider
+call, so running more than one worker (several uvicorn processes or replicas on
+one database) never triages a ticket twice. One poisoned ticket is contained
+(logged, moved to needs_human) and never kills or stalls the loop. There is no
+asyncio and no broker; the loop is a plain daemon thread.
 """
 
 import logging
 import threading
+from datetime import datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
@@ -28,18 +31,81 @@ from app.services.routing import load_rules, resolve_queue
 log = logging.getLogger("app.worker")
 
 
+def claim_next_ticket(db: Session, settings: Settings) -> tuple[str, datetime] | None:
+    """Atomically claim the oldest received ticket that no live worker holds.
+
+    Returns (ticket_id, claim_timestamp), or None when nothing is claimable. The
+    claim is a conditional UPDATE committed before any provider call, so two
+    workers (threads, processes, or replicas sharing one database) never triage
+    the same ticket concurrently. A claim older than WORKER_CLAIM_TTL_SECONDS is
+    treated as abandoned (its worker crashed mid-ticket) and may be retaken, which
+    keeps the at-least-once guarantee of decision 5.
+    """
+    while True:
+        now = utcnow()
+        claimable = and_(
+            Ticket.status == "received",
+            or_(
+                Ticket.claimed_at.is_(None),
+                Ticket.claimed_at < now - timedelta(seconds=settings.worker_claim_ttl_seconds),
+            ),
+        )
+        ticket_id = db.scalars(
+            select(Ticket.id).where(claimable).order_by(Ticket.created_at).limit(1)
+        ).first()
+        if ticket_id is None:
+            db.rollback()
+            return None
+        result = db.execute(
+            update(Ticket)
+            .where(Ticket.id == ticket_id, claimable)
+            .values(claimed_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
+        if result.rowcount == 1:
+            return ticket_id, now
+        # Another worker claimed it between the read and the update; try the next.
+
+
+def _finish(db: Session, ticket_id: str, claimed_at: datetime, **values: object) -> bool:
+    """Move a claimed ticket out of received, but only if this worker still owns
+    the claim. Returns False when the claim was lost (it expired and another
+    worker took the ticket over); the caller must then write nothing else."""
+    result = db.execute(
+        update(Ticket)
+        .where(
+            Ticket.id == ticket_id,
+            Ticket.status == "received",
+            Ticket.claimed_at == claimed_at,
+        )
+        .values(claimed_at=None, updated_at=utcnow(), **values)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
+
+
+def _claim_lost(db: Session, ticket_id: str) -> bool:
+    # Keep the llm_calls rows already flushed: that spend really happened.
+    db.commit()
+    log.warning("ticket claim lost", extra={"ticket_id": ticket_id})
+    return True
+
+
 def process_next_ticket(db: Session, client: LlmClient, settings: Settings) -> bool:
-    """Triage the oldest received ticket. Returns True if one was processed.
+    """Claim and triage the oldest received ticket. Returns True if one was
+    processed.
 
     A per-ticket failure sets needs_human with a triage_error and is not
     re-raised, so the caller's loop keeps running.
     """
-    ticket = db.scalars(
-        select(Ticket).where(Ticket.status == "received").order_by(Ticket.created_at).limit(1)
-    ).first()
-    if ticket is None:
+    claim = claim_next_ticket(db, settings)
+    if claim is None:
         return False
-    ticket_id = ticket.id
+    ticket_id, claimed_at = claim
+    ticket = db.get(Ticket, ticket_id, populate_existing=True)
+    if ticket is None:  # pragma: no cover - tickets are never deleted
+        return True
 
     try:
         outcome = classify_ticket(
@@ -52,14 +118,19 @@ def process_next_ticket(db: Session, client: LlmClient, settings: Settings) -> b
             body=ticket.body,
         )
     except TriageFailure as failure:
-        ticket.status = "needs_human"
-        ticket.queue = settings.default_queue
-        ticket.triage_error = failure.reason
-        ticket.updated_at = utcnow()
+        if not _finish(
+            db,
+            ticket_id,
+            claimed_at,
+            status="needs_human",
+            queue=settings.default_queue,
+            triage_error=failure.reason,
+        ):
+            return _claim_lost(db, ticket_id)
         db.commit()
         log.info(
             "ticket needs human",
-            extra={"ticket_id": ticket.id, "error_code": failure.reason},
+            extra={"ticket_id": ticket_id, "error_code": failure.reason},
         )
         return True
     except Exception:
@@ -71,31 +142,25 @@ def process_next_ticket(db: Session, client: LlmClient, settings: Settings) -> b
         db.rollback()
         log.exception("ticket processing error", extra={"ticket_id": ticket_id})
         try:
-            ticket.status = "needs_human"
-            ticket.queue = settings.default_queue
-            ticket.triage_error = None
-            ticket.updated_at = utcnow()
+            if not _finish(
+                db,
+                ticket_id,
+                claimed_at,
+                status="needs_human",
+                queue=settings.default_queue,
+                triage_error=None,
+            ):
+                return _claim_lost(db, ticket_id)
             db.commit()
         except Exception:
             # The database itself is failing: leave the ticket and let the loop
-            # back off one poll interval instead of spinning.
+            # back off one poll interval instead of spinning. The claim expires
+            # after WORKER_CLAIM_TTL_SECONDS and the ticket is retried.
             db.rollback()
             log.exception("ticket fallback failed", extra={"ticket_id": ticket_id})
             return False
         return True
 
-    triage = Triage(
-        id=uuid4().hex,
-        ticket_id=ticket.id,
-        intent=outcome.result.intent,
-        priority=outcome.result.priority,
-        sentiment=outcome.result.sentiment,
-        summary=outcome.result.summary,
-        model=settings.llm_model,
-        prompt_version=_prompt_version(),
-        attempts=outcome.attempts,
-    )
-    db.add(triage)
     queue = resolve_queue(
         load_rules(db),
         intent=outcome.result.intent,
@@ -103,14 +168,25 @@ def process_next_ticket(db: Session, client: LlmClient, settings: Settings) -> b
         sentiment=outcome.result.sentiment,
         default_queue=settings.default_queue,
     )
-    ticket.status = "triaged"
-    ticket.queue = queue
-    ticket.triage_error = None
-    ticket.updated_at = utcnow()
+    if not _finish(db, ticket_id, claimed_at, status="triaged", queue=queue, triage_error=None):
+        return _claim_lost(db, ticket_id)
+    db.add(
+        Triage(
+            id=uuid4().hex,
+            ticket_id=ticket_id,
+            intent=outcome.result.intent,
+            priority=outcome.result.priority,
+            sentiment=outcome.result.sentiment,
+            summary=outcome.result.summary,
+            model=settings.llm_model,
+            prompt_version=_prompt_version(),
+            attempts=outcome.attempts,
+        )
+    )
     db.commit()
     log.info(
         "ticket triaged",
-        extra={"ticket_id": ticket.id, "queue": queue, "attempts": outcome.attempts},
+        extra={"ticket_id": ticket_id, "queue": queue, "attempts": outcome.attempts},
     )
 
     _generate_draft(db, client, settings, ticket, outcome)

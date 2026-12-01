@@ -10,8 +10,22 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 The project is pre-1.0 and ships from `main`; no versioned release has been
 tagged yet. This section records the initial feature set.
 
+### Fixed
+
+- Running more than one triage worker against the same database (several
+  uvicorn processes or replicas) no longer classifies a ticket twice or lets
+  one worker overwrite another's result. Workers now claim a ticket with a
+  conditional update before calling the provider and only write while they
+  hold the claim; abandoned claims are retaken after
+  `WORKER_CLAIM_TTL_SECONDS` (default 300). Adds migration `0004`.
+
 ### Changed
 
+- The provider client honours `retry-after-ms` and `Retry-After` (seconds or
+  HTTP date) on 429 and 5xx responses instead of retrying on its own fixed
+  schedule, which spent retries on calls the provider had already said it
+  would reject. A requested wait above `LLM_MAX_RETRY_AFTER_SECONDS`
+  (default 30) fails the call immediately rather than stalling the worker.
 - `GET /tickets` and `GET /reviews/pending` compute `total` with a SQL
   `COUNT` instead of loading every matching ticket, and fetch the triages for
   a page in one query instead of one query per ticket. The response shape is

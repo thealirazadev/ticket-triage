@@ -3,7 +3,13 @@
 import httpx
 import pytest
 
-from app.services.llm_client import CircuitBreaker, CircuitOpenError, LlmClient, ProviderError
+from app.services.llm_client import (
+    CircuitBreaker,
+    CircuitOpenError,
+    LlmClient,
+    ProviderError,
+    retry_after_seconds,
+)
 from tests.conftest import chat_response, triage_json
 
 MESSAGES = [{"role": "user", "content": "hi"}]
@@ -270,3 +276,101 @@ def test_client_uses_bearer_header_from_settings(settings):
     finally:
         client.close()
     assert captured["auth"] == "Bearer test-key"
+
+
+# --- Retry-After --------------------------------------------------------------
+
+
+def _record_sleeps(monkeypatch) -> list[float]:
+    slept: list[float] = []
+    monkeypatch.setattr("app.services.llm_client.time.sleep", slept.append)
+    return slept
+
+
+def test_429_retry_after_seconds_is_honoured(db, make_llm_client, monkeypatch):
+    slept = _record_sleeps(monkeypatch)
+
+    def responder(n, _request):
+        if n == 1:
+            return httpx.Response(429, headers={"Retry-After": "7"})
+        return httpx.Response(200, json=chat_response(triage_json()))
+
+    handler = _count_handler(responder)
+    make_llm_client(handler).complete(db, MESSAGES, purpose="classify")
+
+    assert handler.calls["n"] == 2
+    assert len(slept) == 1
+    assert 7.0 <= slept[0] < 7.25  # the server's delay, not the 0.5s local backoff
+
+
+def test_503_retry_after_ms_is_preferred(db, make_llm_client, monkeypatch):
+    slept = _record_sleeps(monkeypatch)
+
+    def responder(n, _request):
+        if n == 1:
+            return httpx.Response(503, headers={"retry-after-ms": "1500", "Retry-After": "9"})
+        return httpx.Response(200, json=chat_response(triage_json()))
+
+    make_llm_client(_count_handler(responder)).complete(db, MESSAGES, purpose="classify")
+    assert 1.5 <= slept[0] < 1.75
+
+
+def test_retry_after_beyond_cap_fails_without_retrying(db, make_llm_client, monkeypatch):
+    slept = _record_sleeps(monkeypatch)
+    handler = _count_handler(lambda _n, _r: httpx.Response(429, headers={"Retry-After": "3600"}))
+    client = make_llm_client(handler)
+
+    with pytest.raises(ProviderError) as excinfo:
+        client.complete(db, MESSAGES, purpose="classify")
+    db.commit()
+
+    assert handler.calls["n"] == 1
+    assert slept == []
+    assert excinfo.value.outcome == "api_error"
+    assert "retry_after=3600s" in str(excinfo.value)
+    assert client.breaker.state == "closed"  # one failure; below the threshold
+    from app.models import LlmCall
+
+    assert db.query(LlmCall).one().outcome == "api_error"
+
+
+def test_unparseable_retry_after_falls_back_to_backoff(db, make_llm_client, monkeypatch):
+    slept = _record_sleeps(monkeypatch)
+
+    def responder(n, _request):
+        if n == 1:
+            return httpx.Response(429, headers={"Retry-After": "soon"})
+        return httpx.Response(200, json=chat_response(triage_json()))
+
+    make_llm_client(_count_handler(responder)).complete(db, MESSAGES, purpose="classify")
+    assert 0.5 <= slept[0] < 0.75
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({}, None),
+        ({"Retry-After": "0"}, 0.0),
+        ({"Retry-After": " 12 "}, 12.0),
+        ({"Retry-After": "2.5"}, 2.5),
+        ({"Retry-After": "-1"}, None),
+        ({"Retry-After": "nan"}, None),
+        ({"Retry-After": "inf"}, None),
+        ({"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"}, 0.0),  # in the past
+        ({"Retry-After": "not a date"}, None),
+        ({"retry-after-ms": "250"}, 0.25),
+        ({"retry-after-ms": "bogus", "Retry-After": "3"}, 3.0),
+    ],
+)
+def test_retry_after_seconds_parsing(headers, expected):
+    assert retry_after_seconds(httpx.Response(429, headers=headers)) == expected
+
+
+def test_retry_after_http_date_in_future():
+    from datetime import UTC, datetime, timedelta
+    from email.utils import format_datetime
+
+    when = datetime.now(UTC) + timedelta(seconds=20)
+    value = format_datetime(when, usegmt=True)
+    seconds = retry_after_seconds(httpx.Response(429, headers={"Retry-After": value}))
+    assert seconds is not None and 15 < seconds <= 20
