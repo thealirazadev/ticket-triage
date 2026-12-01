@@ -19,6 +19,14 @@ tagged yet. This section records the initial feature set.
   hold the claim; abandoned claims are retaken after
   `WORKER_CLAIM_TTL_SECONDS` (default 300). Adds migration `0004`.
 
+### Changed
+
+- The provider client honours `retry-after-ms` and `Retry-After` (seconds or
+  HTTP date) on 429 and 5xx responses instead of retrying on its own fixed
+  schedule, which spent retries on calls the provider had already said it
+  would reject. A requested wait above `LLM_MAX_RETRY_AFTER_SECONDS`
+  (default 30) fails the call immediately rather than stalling the worker.
+
 ### Added
 
 - Ticket ingestion over REST (`POST /tickets`) and a generic email webhook
