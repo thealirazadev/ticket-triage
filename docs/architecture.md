@@ -279,6 +279,8 @@ External dependencies at runtime: the LLM provider API (network) and the databas
 | `LLM_MAX_RETRIES`          | no       | `2`                         | Extra attempts on timeout/429/5xx.                 |
 | `LLM_PRICE_INPUT_PER_MTOK` | no       | `0`                         | USD per 1M input tokens, for cost rows.            |
 | `LLM_PRICE_OUTPUT_PER_MTOK`| no       | `0`                         | USD per 1M output tokens.                          |
+| `LLM_MAX_OUTPUT_TOKENS`    | no       | `1024`                      | Cap on generated tokens per call; `0` = no cap.    |
+| `LLM_MAX_TOKENS_PARAM`     | no       | `max_tokens`                | Field the cap is sent as: `max_tokens`, `max_completion_tokens` or `none`. |
 | `DATABASE_URL`             | no       | `sqlite:///./data/tickets.db` | SQLAlchemy URL; Postgres in prod.                |
 | `API_KEY`                  | no       | (unset)                     | When set, all routes except `/health` require it.  |
 | `DEFAULT_QUEUE`            | no       | `general`                   | Queue for no-match routing and `needs_human`.      |
