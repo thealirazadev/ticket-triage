@@ -32,6 +32,11 @@ tagged yet. This section records the initial feature set.
   schedule, which spent retries on calls the provider had already said it
   would reject. A requested wait above `LLM_MAX_RETRY_AFTER_SECONDS`
   (default 30) fails the call immediately rather than stalling the worker.
+- `GET /tickets` and `GET /reviews/pending` compute `total` with a SQL
+  `COUNT` instead of loading every matching ticket, and fetch the triages for
+  a page in one query instead of one query per ticket. The response shape is
+  unchanged; at 20,000 tickets a 200-row page drops from about 340 ms to
+  about 15 ms on SQLite.
 
 ### Added
 

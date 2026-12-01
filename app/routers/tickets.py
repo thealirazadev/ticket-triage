@@ -7,10 +7,11 @@ reused by the review routes.
 """
 
 import logging
+from collections.abc import Sequence
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import select
+from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -103,27 +104,21 @@ def list_tickets(
 ) -> TicketListOut:
     _validate_filters(status=status, intent=intent, priority=priority)
     stmt = select(Ticket)
-    count_stmt = select(Ticket)
     if status is not None:
         stmt = stmt.where(Ticket.status == status)
-        count_stmt = count_stmt.where(Ticket.status == status)
     if queue is not None:
         stmt = stmt.where(Ticket.queue == queue)
-        count_stmt = count_stmt.where(Ticket.queue == queue)
     if intent is not None or priority is not None:
         stmt = stmt.join(Triage, Triage.ticket_id == Ticket.id)
-        count_stmt = count_stmt.join(Triage, Triage.ticket_id == Ticket.id)
         if intent is not None:
             stmt = stmt.where(Triage.intent == intent)
-            count_stmt = count_stmt.where(Triage.intent == intent)
         if priority is not None:
             stmt = stmt.where(Triage.priority == priority)
-            count_stmt = count_stmt.where(Triage.priority == priority)
 
-    total = len(db.scalars(count_stmt).all())
+    total = count_rows(db, stmt)
     rows = db.scalars(stmt.order_by(Ticket.created_at.desc()).limit(limit).offset(offset)).all()
     return TicketListOut(
-        tickets=[ticket_list_item(db, t) for t in rows],
+        tickets=ticket_list_items(db, rows),
         total=total,
         limit=limit,
         offset=offset,
@@ -143,18 +138,7 @@ def get_ticket(ticket_id: str, db: Session = Depends(get_db)) -> TicketOut:
 
 def _triage_out(db: Session, ticket_id: str) -> TriageOut | None:
     row = db.scalars(select(Triage).where(Triage.ticket_id == ticket_id)).first()
-    if row is None:
-        return None
-    return TriageOut(
-        intent=row.intent,
-        priority=row.priority,
-        sentiment=row.sentiment,
-        summary=row.summary,
-        model=row.model,
-        prompt_version=row.prompt_version,
-        attempts=row.attempts,
-        created_at=row.created_at,
-    )
+    return _triage_row_out(row)
 
 
 def _correction_out(db: Session, ticket_id: str) -> CorrectionOut | None:
@@ -185,7 +169,41 @@ def _metrics_out(db: Session, ticket_id: str) -> MetricsOut | None:
     )
 
 
-def ticket_list_item(db: Session, ticket: Ticket) -> TicketListItem:
+def count_rows(db: Session, stmt: Select) -> int:
+    """COUNT(*) over a filtered select, computed by the database rather than by
+    loading every matching row."""
+    return db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+
+
+def _triages_by_ticket(db: Session, ticket_ids: list[str]) -> dict[str, Triage]:
+    if not ticket_ids:
+        return {}
+    rows = db.scalars(select(Triage).where(Triage.ticket_id.in_(ticket_ids))).all()
+    return {row.ticket_id: row for row in rows}
+
+
+def _triage_row_out(row: Triage | None) -> TriageOut | None:
+    if row is None:
+        return None
+    return TriageOut(
+        intent=row.intent,
+        priority=row.priority,
+        sentiment=row.sentiment,
+        summary=row.summary,
+        model=row.model,
+        prompt_version=row.prompt_version,
+        attempts=row.attempts,
+        created_at=row.created_at,
+    )
+
+
+def ticket_list_items(db: Session, tickets: Sequence[Ticket]) -> list[TicketListItem]:
+    """Serialize a page of tickets with one triage query for the whole page."""
+    triages = _triages_by_ticket(db, [t.id for t in tickets])
+    return [_list_item(t, _triage_row_out(triages.get(t.id))) for t in tickets]
+
+
+def _list_item(ticket: Ticket, triage: TriageOut | None) -> TicketListItem:
     return TicketListItem(
         id=ticket.id,
         external_id=ticket.external_id,
@@ -195,7 +213,7 @@ def ticket_list_item(db: Session, ticket: Ticket) -> TicketListItem:
         status=ticket.status,
         queue=ticket.queue,
         triage_error=ticket.triage_error,
-        triage=_triage_out(db, ticket.id),
+        triage=triage,
         created_at=ticket.created_at,
         updated_at=ticket.updated_at,
     )
