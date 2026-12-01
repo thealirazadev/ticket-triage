@@ -18,7 +18,8 @@ ticket-triage is a single FastAPI process with one background worker thread. HTT
                                  |  (request cycle ends here)
                                  v
    worker (single thread, polls every WORKER_POLL_SECONDS)
-          ->  pick oldest "received" ticket
+          ->  claim oldest unclaimed "received" ticket (conditional UPDATE of
+          |   claimed_at, committed before any provider call)
           ->  classify   (services/classifier.py)
           |       build prompt (app/prompts.py, PROMPT_VERSION)
           |       call provider (services/llm_client.py: timeout, retries,
@@ -154,6 +155,7 @@ Five tables, all keyed by `uuid4().hex` TEXT ids except `routing_rules` (small, 
 | queue         | TEXT NULL | assigned queue name; null until triage                             |
 | triage_error  | TEXT NULL | why triage fell back: `parse_failed`, `provider_error`, `circuit_open`; NULL on a `needs_human` ticket when an unexpected internal error stopped triage (the traceback is in the log) |
 | created_at    | TIMESTAMP | UTC                                                                |
+| claimed_at    | TIMESTAMP NULL | set when a worker claims a `received` ticket, cleared when it leaves `received`; a claim older than `WORKER_CLAIM_TTL_SECONDS` is treated as abandoned and retaken |
 | updated_at    | TIMESTAMP | UTC                                                                |
 
 Status transitions: `received -> triaged`, `received -> needs_human`, `triaged -> approved`, `triaged -> corrected`, `needs_human -> corrected`. Nothing else; endpoints guard with `409 invalid_state`.
@@ -284,6 +286,7 @@ External dependencies at runtime: the LLM provider API (network) and the databas
 | `DEFAULT_QUEUE`            | no       | `general`                   | Queue for no-match routing and `needs_human`.      |
 | `WORKER_ENABLED`           | no       | `true`                      | Start the triage worker thread.                    |
 | `WORKER_POLL_SECONDS`      | no       | `2`                         | Worker poll interval.                              |
+| `WORKER_CLAIM_TTL_SECONDS` | no       | `300`                       | Age after which a worker's ticket claim is treated as abandoned and retaken. |
 | `CIRCUIT_FAILURE_THRESHOLD`| no       | `5`                         | Consecutive failures before the circuit opens.     |
 | `CIRCUIT_COOLDOWN_SECONDS` | no       | `60`                        | How long the circuit stays open.                   |
 | `EVAL_REGRESSION_THRESHOLD`| no       | `0.02`                      | Allowed metric drop vs baseline.                   |
