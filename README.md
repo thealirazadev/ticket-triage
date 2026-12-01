@@ -341,7 +341,8 @@ The trade-offs below are the load-bearing ones; the full rationale is in
   classifier makes exactly one repair call carrying the invalid output and the
   errors; a second failure writes no triage row and moves the ticket to
   `needs_human` with `triage_error = "parse_failed"`. Invalid model output is
-  never persisted, only logged as a truncated snippet. Rejected: trusting the
+  never persisted, only logged as a truncated snippet with email addresses and
+  long numbers (phone, card, account) masked. Rejected: trusting the
   model to always return valid JSON, and unbounded repair loops that burn budget
   on a model that cannot recover.
 
