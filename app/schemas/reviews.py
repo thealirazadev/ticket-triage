@@ -16,6 +16,12 @@ class CorrectRequest(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
+class RetriageOut(BaseModel):
+    """POST /reviews/retriage result: how many tickets went back to received."""
+
+    requeued: int
+
+
 class ExportLine(BaseModel):
     """One line of GET /corrections/export, matching evals/dataset.jsonl fields."""
 

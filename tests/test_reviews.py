@@ -6,6 +6,8 @@ from uuid import uuid4
 
 from app.models import Ticket, Triage
 from app.services.export import export_lines
+from app.services.worker import process_next_ticket
+from tests.conftest import ok_handler
 
 
 def _triaged(db, ext, *, intent="bug", priority="P3", sentiment="neutral", created_at=None):
@@ -39,7 +41,7 @@ def _triaged(db, ext, *, intent="bug", priority="P3", sentiment="neutral", creat
     return ticket
 
 
-def _needs_human(db, ext, *, created_at=None):
+def _needs_human(db, ext, *, created_at=None, triage_error="parse_failed"):
     ticket = Ticket(
         id=uuid4().hex,
         external_id=ext,
@@ -49,7 +51,7 @@ def _needs_human(db, ext, *, created_at=None):
         body="The provider could not classify this.",
         status="needs_human",
         queue="general",
-        triage_error="parse_failed",
+        triage_error=triage_error,
         created_at=created_at or datetime.now(UTC),
     )
     db.add(ticket)
@@ -255,3 +257,37 @@ def test_export_lines_handles_aware_since(client, db, session_factory):
         lines = list(export_lines(fresh, since))
         assert [json.loads(line)["external_id"] for line in lines] == ["t-aware"]
         assert list(export_lines(fresh, datetime.now(UTC) + timedelta(minutes=5))) == []
+
+
+def test_retriage_requeues_only_outage_fallbacks(client, db):
+    outage = _needs_human(db, "t-provider", triage_error="provider_error")
+    breaker = _needs_human(db, "t-breaker", triage_error="circuit_open")
+    unparsable = _needs_human(db, "t-parse")
+    unexpected = _needs_human(db, "t-crash", triage_error=None)
+    triaged = _triaged(db, "t-ok")
+
+    resp = client.post("/reviews/retriage")
+    assert resp.status_code == 200
+    assert resp.json() == {"requeued": 2}
+
+    db.expire_all()
+    for ticket in (outage, breaker):
+        row = db.get(Ticket, ticket.id)
+        assert (row.status, row.queue, row.triage_error) == ("received", None, None)
+    assert db.get(Ticket, unparsable.id).status == "needs_human"
+    assert db.get(Ticket, unexpected.id).status == "needs_human"
+    assert db.get(Ticket, triaged.id).status == "triaged"
+
+    assert client.post("/reviews/retriage").json() == {"requeued": 0}
+
+
+def test_retriaged_ticket_is_classified_again(client, db, settings, make_llm_client):
+    ticket = _needs_human(db, "t-again", triage_error="circuit_open")
+    client.post("/reviews/retriage")
+
+    llm = make_llm_client(ok_handler())
+    assert process_next_ticket(db, llm, settings)
+    db.expire_all()
+    row = db.get(Ticket, ticket.id)
+    assert row.status == "triaged"
+    assert row.triage_error is None
