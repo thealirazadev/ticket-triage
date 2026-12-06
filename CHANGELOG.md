@@ -10,6 +10,13 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 The project is pre-1.0 and ships from `main`; no versioned release has been
 tagged yet. This section records the initial feature set.
 
+### Added
+
+- `POST /reviews/retriage` sends tickets that fell back to `needs_human`
+  during a provider outage (`provider_error` or `circuit_open`) back to the
+  worker, so they no longer need a reviewer to label them by hand once the
+  provider recovers. Parse failures still go to a reviewer.
+
 ### Fixed
 
 - Running more than one triage worker against the same database (several

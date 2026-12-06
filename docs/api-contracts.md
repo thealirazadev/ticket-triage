@@ -223,6 +223,16 @@ Set the correct labels. Valid from `triaged` or `needs_human`. A full snapshot: 
 
 ---
 
+## POST /reviews/retriage
+
+Send tickets that fell back during a provider outage back to the worker. Moves every `needs_human` ticket whose `triage_error` is `provider_error` or `circuit_open` to `received`, clearing `queue` and `triage_error`. Tickets with `parse_failed` or no error code are left for a reviewer. Call it once the provider is healthy again; repeated calls are safe.
+
+- Request: empty body.
+- Success `200`: `{"requeued": 12}`, the number of tickets moved.
+- Errors: `401`.
+
+---
+
 ## GET /corrections/export
 
 Gold-labeled tickets as JSONL - the future-eval-data export. Includes `corrected` tickets (labels from the correction) and `approved` tickets (labels from the triage).
@@ -410,6 +420,7 @@ Operational totals: ticket flow and provider spend.
 | `GET /reviews/pending`       | 200       | 401                  |
 | `POST /tickets/{id}/approve` | 200       | 409, 404, 401        |
 | `POST /tickets/{id}/correct` | 200       | 409, 422, 404, 401   |
+| `POST /reviews/retriage`     | 200       | 401                  |
 | `GET /corrections/export`    | 200       | 422, 401             |
 | `GET /tickets/{id}/reply`    | 200       | 404, 401             |
 | `PUT /tickets/{id}/reply`    | 200       | 409, 422, 404, 401   |
