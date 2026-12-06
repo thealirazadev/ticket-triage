@@ -38,6 +38,7 @@ ticket-triage is a single FastAPI process with one background worker thread. HTT
           ->  POST /tickets/{id}/approve    (triaged -> approved)
           ->  POST /tickets/{id}/correct    (triaged|needs_human -> corrected,
           |                                  corrections row, re-route by labels)
+          ->  POST /reviews/retriage        (outage fallbacks -> received)
           ->  GET /corrections/export       (gold-labeled JSONL)
 
    ops    ->  GET /stats                    (ticket counts, tokens, cost, latency)
@@ -70,7 +71,7 @@ ticket-triage/
 │   │   ├── health.py           # GET /health
 │   │   ├── tickets.py          # POST /tickets, GET /tickets, GET /tickets/{id}
 │   │   ├── webhooks.py         # POST /webhooks/email
-│   │   ├── reviews.py          # GET /reviews/pending, approve, correct, GET /corrections/export
+│   │   ├── reviews.py          # GET /reviews/pending, approve, correct, retriage, export
 │   │   ├── rules.py            # GET /rules, PUT /rules
 │   │   └── stats.py            # GET /stats
 │   ├── schemas/

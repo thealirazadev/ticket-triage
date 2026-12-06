@@ -66,8 +66,12 @@ since retrying a bad request only costs money. After a configured number of cons
 an in-memory circuit breaker opens, the worker skips the provider for a cooldown window, and
 tickets go straight to `needs_human` with `triage_error = "circuit_open"`; one trial call then
 closes or reopens it. Ingestion never touches the provider, so `POST /tickets` stays available.
-Tickets that fell back during an outage are not re-triaged automatically; a reviewer corrects
-them. The readiness probe fails only when the database is unreachable and reports the breaker
+Tickets that fell back during an outage are not re-triaged automatically, since a provider that
+just recovered can fail again and a retry loop would hammer it. Once it is healthy, an operator
+calls `POST /reviews/retriage`, which moves every `needs_human` ticket whose `triage_error` is
+`provider_error` or `circuit_open` back to `received` in one conditional update. Parse failures
+and unexpected errors are left for a reviewer: the same input would most likely fail the same way.
+A correction that lands first wins, because the update only matches `needs_human`. The readiness probe fails only when the database is unreachable and reports the breaker
 state for observability, because an open breaker still leaves the API able to accept and hold
 tickets. Retries and the breaker are a short hand-written implementation rather than a library,
 so the state machine stays inspectable.

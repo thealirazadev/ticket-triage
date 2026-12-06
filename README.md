@@ -271,6 +271,13 @@ shape (append the lines to `evals/dataset.jsonl` to grow the eval set):
 curl http://127.0.0.1:8000/corrections/export        # optional ?since=<ISO-8601>
 ```
 
+After a provider outage, send the tickets that fell back to `needs_human` with
+`provider_error` or `circuit_open` back to the worker in one call:
+
+```bash
+curl -X POST http://127.0.0.1:8000/reviews/retriage    # {"requeued": 12}
+```
+
 Routing rules are first-match (ordered, conditions AND-ed, a null condition is a
 wildcard); no match falls to `DEFAULT_QUEUE`. Read or atomically replace them:
 
@@ -352,8 +359,8 @@ The trade-offs below are the load-bearing ones; the full rationale is in
   `triage_error = "circuit_open"` (cheap, no timeout waits). Tickets accumulate
   in the human queue during an outage rather than waiting invisibly for
   recovery, and they are not automatically re-triaged afterward: re-triage is an
-  explicit human action, so a burst of provider failures never turns into a
-  surprise batch of provider calls later. Ingestion never touches the provider,
+  explicit operator action (`POST /reviews/retriage`), so a burst of provider
+  failures never turns into a surprise batch of provider calls later. Ingestion never touches the provider,
   so `POST /tickets` stays fast and available throughout.
 
 - **Replaying an `external_id` returns 200 with the existing ticket.** Ingestion
