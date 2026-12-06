@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -13,7 +13,7 @@ from app.deps import get_db, parse_since, require_api_key, settings_dep
 from app.errors import InvalidStateError, NotFoundError
 from app.models import Correction, Ticket, utcnow
 from app.routers.tickets import count_rows, ticket_detail, ticket_list_items
-from app.schemas.reviews import CorrectRequest
+from app.schemas.reviews import CorrectRequest, RetriageOut
 from app.schemas.tickets import TicketListOut, TicketOut
 from app.services.export import export_lines
 from app.services.routing import load_rules, resolve_queue
@@ -21,10 +21,13 @@ from app.services.routing import load_rules, resolve_queue
 log = logging.getLogger("app.reviews")
 
 _CORRECTABLE_STATUSES = ("triaged", "needs_human")
+_PENDING_STATUSES = _CORRECTABLE_STATUSES
+# Fallbacks caused by the provider being down, not by the ticket. A parse
+# failure would most likely fail again on the same input, so it stays with a
+# reviewer.
+_OUTAGE_ERRORS = ("provider_error", "circuit_open")
 
 router = APIRouter(dependencies=[Depends(require_api_key)])
-
-_PENDING_STATUSES = ("triaged", "needs_human")
 
 
 def _get_ticket(db: Session, ticket_id: str) -> Ticket:
@@ -100,6 +103,26 @@ def correct_ticket(
     db.commit()
     log.info("ticket corrected", extra={"ticket_id": ticket.id, "queue": ticket.queue})
     return ticket_detail(db, ticket)
+
+
+@router.post("/reviews/retriage")
+def retriage_outage_tickets(db: Session = Depends(get_db)) -> RetriageOut:
+    """Send tickets that fell back during a provider outage back to the worker."""
+    result = db.execute(
+        update(Ticket)
+        .where(Ticket.status == "needs_human", Ticket.triage_error.in_(_OUTAGE_ERRORS))
+        .values(
+            status="received",
+            queue=None,
+            triage_error=None,
+            claimed_at=None,
+            updated_at=utcnow(),
+        )
+    )
+    db.commit()
+    requeued = result.rowcount
+    log.info("outage tickets requeued", extra={"count": requeued})
+    return RetriageOut(requeued=requeued)
 
 
 @router.get("/corrections/export")
