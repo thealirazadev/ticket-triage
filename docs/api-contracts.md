@@ -237,7 +237,7 @@ Send tickets that fell back during a provider outage back to the worker. Moves e
 
 Gold-labeled tickets as JSONL - the future-eval-data export. Includes `corrected` tickets (labels from the correction) and `approved` tickets (labels from the triage).
 
-- Query params: `since` (optional ISO-8601; filters on the approval/correction time; a value without an offset is read as UTC).
+- Query params: `since` (optional ISO-8601; filters on the approval/correction time; a value without an offset is read as UTC); `redact` (optional boolean, default `false`): replace `sender` with `customer@example.com` and mask email addresses (`redacted@example.com`) and runs of eight or more digits such as phone or card numbers (`[number]`) in `subject` and `body`. Names and other free-text details are not detected.
 - Success `200`, `Content-Type: application/x-ndjson`, one object per line, same field names as `evals/dataset.jsonl`:
 
 ```json

@@ -4,9 +4,16 @@ Each line carries the ticket fields plus gold labels, using the exact field
 names of evals/dataset.jsonl so an exported file loads as eval data without
 transformation. Gold labels come from the correction (corrected tickets) or the
 machine triage (approved tickets).
+
+The lines carry real customer text. With ``redact`` the sender becomes a fixed
+placeholder and email addresses and phone-like numbers in the subject and body
+are masked, so the file is safer to add to a shared or public eval set. Names
+and other free-text details are not detected; review the lines before
+committing them.
 """
 
 import json
+import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
@@ -15,15 +22,37 @@ from sqlalchemy.orm import Session
 
 from app.models import Correction, Ticket, Triage
 
+REDACTED_SENDER = "customer@example.com"
+REDACTED_EMAIL = "redacted@example.com"
+REDACTED_NUMBER = "[number]"
 
-def _line(ticket: Ticket, intent: str, priority: str, sentiment: str, source: str) -> str:
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+# A run of at least eight digits, optionally led by + and broken by spaces, dots,
+# dashes, or parentheses: phone numbers, and card or account numbers as well.
+_PHONE = re.compile(r"\+?\d(?:[\s().-]*\d){7,}")
+
+
+def redact_text(text: str) -> str:
+    """Mask email addresses and phone-like digit runs in free text."""
+    return _PHONE.sub(REDACTED_NUMBER, _EMAIL.sub(REDACTED_EMAIL, text))
+
+
+def _line(
+    ticket: Ticket,
+    intent: str,
+    priority: str,
+    sentiment: str,
+    source: str,
+    redact: bool = False,
+) -> str:
+    clean = redact_text if redact else (lambda text: text)
     return json.dumps(
         {
             "external_id": ticket.external_id,
             "channel": ticket.channel,
-            "sender": ticket.sender,
-            "subject": ticket.subject,
-            "body": ticket.body,
+            "sender": REDACTED_SENDER if redact else ticket.sender,
+            "subject": clean(ticket.subject),
+            "body": clean(ticket.body),
             "intent": intent,
             "priority": priority,
             "sentiment": sentiment,
@@ -32,7 +61,7 @@ def _line(ticket: Ticket, intent: str, priority: str, sentiment: str, source: st
     )
 
 
-def export_lines(db: Session, since: datetime | None) -> Iterator[str]:
+def export_lines(db: Session, since: datetime | None, redact: bool = False) -> Iterator[str]:
     """Yield JSONL lines for corrected and approved tickets, oldest first.
 
     ``since`` (timezone-aware UTC) is applied in SQL against the correction time
@@ -60,6 +89,7 @@ def export_lines(db: Session, since: datetime | None) -> Iterator[str]:
                     correction.priority,
                     correction.sentiment,
                     "corrected",
+                    redact,
                 ),
             )
         )
@@ -75,7 +105,7 @@ def export_lines(db: Session, since: datetime | None) -> Iterator[str]:
         rows.append(
             (
                 _as_utc(ticket.updated_at),
-                _line(ticket, triage.intent, triage.priority, triage.sentiment, "approved"),
+                _line(ticket, triage.intent, triage.priority, triage.sentiment, "approved", redact),
             )
         )
 

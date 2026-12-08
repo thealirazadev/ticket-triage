@@ -265,11 +265,18 @@ curl -X POST http://127.0.0.1:8000/tickets/<id>/correct \
 
 A correction stores a full gold-label snapshot and re-routes the ticket by the
 corrected labels. Export approvals and corrections as JSONL in the eval-dataset
-shape (append the lines to `evals/dataset.jsonl` to grow the eval set):
+shape to grow the eval set:
 
 ```bash
 curl http://127.0.0.1:8000/corrections/export        # optional ?since=<ISO-8601>
+curl "http://127.0.0.1:8000/corrections/export?redact=true"
 ```
+
+The export holds real customer tickets: sender addresses and the full subject
+and body. `evals/dataset.jsonl` is committed, so before appending exported
+lines to it use `redact=true` (sender replaced, email addresses and long digit
+runs such as phone numbers masked) and read the lines for names or other
+details the redaction cannot detect.
 
 After a provider outage, send the tickets that fell back to `needs_human` with
 `provider_error` or `circuit_open` back to the worker in one call:

@@ -105,8 +105,11 @@ Reviewers list `triaged` and `needs_human` tickets oldest first, approve a triag
 A correction stores a full gold-label snapshot rather than a diff, so it stands on its own as a
 labeled example. Approvals and corrections export as JSONL in the same shape as
 `evals/dataset.jsonl`, so reviewed traffic can be appended to the eval set without
-transformation. Ticket state transitions are guarded, and an action from the wrong state returns
-`409 invalid_state` instead of silently succeeding.
+transformation. Exported lines are real customer text, so `redact=true` masks the sender, email
+addresses, and long digit runs before lines go into the committed eval set; free-text names are
+not detected and still need a human read. Ticket state transitions are guarded by a conditional
+update on the expected status, and an action from the wrong state, including the loser of two
+concurrent reviewer actions, returns `409 invalid_state` instead of silently succeeding.
 
 ## 10. Every provider call is accounted for
 

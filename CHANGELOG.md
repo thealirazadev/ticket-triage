@@ -16,6 +16,10 @@ tagged yet. This section records the initial feature set.
   during a provider outage (`provider_error` or `circuit_open`) back to the
   worker, so they no longer need a reviewer to label them by hand once the
   provider recovers. Parse failures still go to a reviewer.
+- `GET /corrections/export?redact=true` replaces the sender and masks email
+  addresses and phone-like numbers in the subject and body, so exported lines
+  can go into the committed eval set without customer contact details. The
+  README now warns that the plain export holds real customer text.
 
 ### Fixed
 
