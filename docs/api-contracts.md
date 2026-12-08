@@ -402,7 +402,7 @@ Operational totals: ticket flow and provider spend.
 }
 ```
 
-  - `failures` counts `timeout` + `api_error` + `parse_error` outcomes. Token sums skip null rows; `cost_usd` is 0 when prices are unconfigured. Latency percentiles are computed over recorded calls (documented limit: in-memory computation, fine at this scale).
+  - `failures` counts `timeout` + `api_error` + `parse_error` outcomes. Token sums skip null rows; `cost_usd` is 0 when prices are unconfigured. Latency figures are computed over recorded calls by the database (`p95_latency_ms` is the nearest-rank 95th percentile), so the endpoint does not load call rows into memory.
   - `queues` counts tickets grouped by resolved queue (tickets with no queue, e.g. still `received`, are omitted). `labels` breaks down stored triage labels by `intent`, `priority`, and `sentiment`; only observed values appear. Both honor `since`.
 - Errors: `422` on bad `since`, `401`.
 

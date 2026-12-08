@@ -23,6 +23,9 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- `GET /stats` computes provider-call totals and the p95 latency in SQL instead
+  of loading every `llm_calls` row: 200,000 calls on Postgres 16 went from
+  about 12.5 s to about 0.45 s, with the same figures.
 - NUL characters no longer break writes on Postgres. They are dropped from
   ticket subjects and bodies, correction notes, edited replies, and model
   answers; an `external_id`, `message_id`, or `sender` containing one is a

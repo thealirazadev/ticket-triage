@@ -3,6 +3,8 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from sqlalchemy import event
+
 from app.models import LlmCall, Ticket, Triage
 
 
@@ -136,6 +138,36 @@ def test_p95_uses_nearest_rank_not_max(client, db):
     assert llm["calls"] == 20
     assert llm["p95_latency_ms"] == 190
     assert llm["avg_latency_ms"] == 105  # int(2100/20)
+
+
+def test_llm_totals_are_computed_by_the_database(client, db):
+    # /stats used to load every llm_calls row into Python (about 12 s at 200k
+    # calls on Postgres); the totals and p95 must come from SQL aggregates.
+    for latency in range(1, 41):
+        db.add(_call("ok" if latency % 4 else "api_error", latency, inp=2, out=1, cost=0.25))
+    db.commit()
+
+    loaded = []
+
+    def _count(target, _context):
+        loaded.append(target)
+
+    event.listen(LlmCall, "load", _count)
+    try:
+        llm = client.get("/stats").json()["llm"]
+    finally:
+        event.remove(LlmCall, "load", _count)
+
+    assert loaded == []
+    assert llm["calls"] == 40
+    assert llm["ok"] == 30
+    assert llm["failures"] == 10
+    assert llm["failure_rate"] == 0.25
+    assert llm["input_tokens"] == 80
+    assert llm["output_tokens"] == 40
+    assert llm["cost_usd"] == 10.0
+    assert llm["avg_latency_ms"] == 20  # int(820/40)
+    assert llm["p95_latency_ms"] == 38  # ceil(0.95*40) = 38th value
 
 
 def test_api_error_counts_as_failure(client, db):
