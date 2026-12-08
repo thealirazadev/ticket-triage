@@ -23,6 +23,9 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- Two `PUT /rules` requests that overlap on Postgres no longer fail with a
+  `500` (duplicate rule position); the second waits for the first and the last
+  one to commit wins.
 - `GET /stats` computes provider-call totals and the p95 latency in SQL instead
   of loading every `llm_calls` row: 200,000 calls on Postgres 16 went from
   about 12.5 s to about 0.45 s, with the same figures.
