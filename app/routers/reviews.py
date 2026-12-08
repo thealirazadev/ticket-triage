@@ -37,6 +37,25 @@ def _get_ticket(db: Session, ticket_id: str) -> Ticket:
     return ticket
 
 
+def _transition(db: Session, ticket: Ticket, allowed: tuple[str, ...], **values: object) -> bool:
+    """Move the ticket out of one of ``allowed`` statuses in one conditional UPDATE.
+
+    The status check and the write are a single statement, so when two reviewers
+    act on the same ticket at once only one of them changes it; the other sees
+    zero rows updated, its transaction is rolled back, and it gets a 409.
+    """
+    result = db.execute(
+        update(Ticket)
+        .where(Ticket.id == ticket.id, Ticket.status.in_(allowed))
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        return False
+    return True
+
+
 @router.get("/reviews/pending")
 def pending_reviews(
     db: Session = Depends(get_db),
@@ -59,11 +78,10 @@ def pending_reviews(
 def approve_ticket(ticket_id: str, db: Session = Depends(get_db)) -> TicketOut:
     """Confirm the machine triage. Valid only from triaged."""
     ticket = _get_ticket(db, ticket_id)
-    if ticket.status != "triaged":
+    if not _transition(db, ticket, ("triaged",), status="approved", updated_at=utcnow()):
         raise InvalidStateError("Only tickets in triaged status can be approved.")
-    ticket.status = "approved"
-    ticket.updated_at = utcnow()
     db.commit()
+    db.refresh(ticket)
     log.info("ticket approved", extra={"ticket_id": ticket.id})
     return ticket_detail(db, ticket)
 
@@ -80,6 +98,23 @@ def correct_ticket(
     if ticket.status not in _CORRECTABLE_STATUSES:
         raise InvalidStateError("Only triaged or needs_human tickets can be corrected.")
 
+    queue = resolve_queue(
+        load_rules(db),
+        intent=payload.intent,
+        priority=payload.priority,
+        sentiment=payload.sentiment,
+        default_queue=settings.default_queue,
+    )
+    if not _transition(
+        db,
+        ticket,
+        _CORRECTABLE_STATUSES,
+        status="corrected",
+        queue=queue,
+        triage_error=None,
+        updated_at=utcnow(),
+    ):
+        raise InvalidStateError("Only triaged or needs_human tickets can be corrected.")
     db.add(
         Correction(
             id=uuid4().hex,
@@ -90,17 +125,8 @@ def correct_ticket(
             note=payload.note,
         )
     )
-    ticket.status = "corrected"
-    ticket.queue = resolve_queue(
-        load_rules(db),
-        intent=payload.intent,
-        priority=payload.priority,
-        sentiment=payload.sentiment,
-        default_queue=settings.default_queue,
-    )
-    ticket.triage_error = None
-    ticket.updated_at = utcnow()
     db.commit()
+    db.refresh(ticket)
     log.info("ticket corrected", extra={"ticket_id": ticket.id, "queue": ticket.queue})
     return ticket_detail(db, ticket)
 

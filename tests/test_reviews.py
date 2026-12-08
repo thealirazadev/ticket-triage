@@ -4,7 +4,9 @@ import json
 from datetime import UTC, datetime, timedelta, timezone
 from uuid import uuid4
 
-from app.models import Ticket, Triage
+from sqlalchemy import select
+
+from app.models import Correction, Ticket, Triage
 from app.services.export import export_lines
 from app.services.worker import process_next_ticket
 from tests.conftest import ok_handler
@@ -291,3 +293,54 @@ def test_retriaged_ticket_is_classified_again(client, db, settings, make_llm_cli
     row = db.get(Ticket, ticket.id)
     assert row.status == "triaged"
     assert row.triage_error is None
+
+
+def test_correct_loses_to_a_concurrent_approve(client, db, session_factory, monkeypatch):
+    """Two reviewers act on one ticket at once: the second write must not win
+    silently. The approve lands after correct has read the ticket."""
+    ticket = _triaged(db, "t-race-correct")
+    real_load_rules = __import__("app.routers.reviews", fromlist=["load_rules"]).load_rules
+
+    def approve_meanwhile(session):
+        other = session_factory()
+        try:
+            row = other.get(Ticket, ticket.id)
+            row.status = "approved"
+            other.commit()
+        finally:
+            other.close()
+        return real_load_rules(session)
+
+    monkeypatch.setattr("app.routers.reviews.load_rules", approve_meanwhile)
+    response = client.post(
+        f"/tickets/{ticket.id}/correct",
+        json={"intent": "bug", "priority": "P1", "sentiment": "negative"},
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "invalid_state"
+
+    db.expire_all()
+    assert db.get(Ticket, ticket.id).status == "approved"
+    assert db.scalars(select(Correction).where(Correction.ticket_id == ticket.id)).all() == []
+
+
+def test_approve_loses_to_a_concurrent_correct(client, db, session_factory, monkeypatch):
+    ticket = _triaged(db, "t-race-approve")
+    real_utcnow = __import__("app.routers.reviews", fromlist=["utcnow"]).utcnow
+
+    def correct_meanwhile():
+        other = session_factory()
+        try:
+            row = other.get(Ticket, ticket.id)
+            row.status = "corrected"
+            other.commit()
+        finally:
+            other.close()
+        return real_utcnow()
+
+    monkeypatch.setattr("app.routers.reviews.utcnow", correct_meanwhile)
+    response = client.post(f"/tickets/{ticket.id}/approve")
+    assert response.status_code == 409
+
+    db.expire_all()
+    assert db.get(Ticket, ticket.id).status == "corrected"

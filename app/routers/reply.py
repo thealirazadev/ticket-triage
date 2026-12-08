@@ -8,7 +8,7 @@ anything: approving a draft only records the human's decision.
 import logging
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.deps import get_db, require_api_key
@@ -80,11 +80,10 @@ def edit_reply_draft(
 ) -> ReplyDraftOut:
     """Replace the draft body. Valid only while the draft is unresolved."""
     draft = _get_draft(db, ticket_id)
-    if draft.state != "draft":
+    if not _update_if_unresolved(db, draft, body=payload.body, updated_at=utcnow()):
         raise InvalidStateError("Only a draft in the draft state can be edited.")
-    draft.body = payload.body
-    draft.updated_at = utcnow()
     db.commit()
+    db.refresh(draft)
     log.info("reply draft edited", extra={"ticket_id": ticket_id})
     return _draft_out(db, draft)
 
@@ -103,10 +102,28 @@ def discard_reply_draft(ticket_id: str, db: Session = Depends(get_db)) -> ReplyD
 
 def _transition(db: Session, ticket_id: str, target: str) -> ReplyDraftOut:
     draft = _get_draft(db, ticket_id)
-    if draft.state != "draft":
+    if not _update_if_unresolved(db, draft, state=target, updated_at=utcnow()):
         raise InvalidStateError(f"Only a draft in the draft state can be {target}.")
-    draft.state = target
-    draft.updated_at = utcnow()
     db.commit()
+    db.refresh(draft)
     log.info("reply draft transitioned", extra={"ticket_id": ticket_id, "state": target})
     return _draft_out(db, draft)
+
+
+def _update_if_unresolved(db: Session, draft: ReplyDraft, **values: object) -> bool:
+    """Write ``values`` only while the draft is still in the draft state.
+
+    Checking and writing in one conditional UPDATE means an edit that races an
+    approval cannot change the text after a human approved it, and an approval
+    cannot be overturned by a concurrent discard.
+    """
+    result = db.execute(
+        update(ReplyDraft)
+        .where(ReplyDraft.id == draft.id, ReplyDraft.state == "draft")
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        return False
+    return True

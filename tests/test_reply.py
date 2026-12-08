@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy import select
 
 from app.models import LlmCall, ReplyDraft, Ticket
 from app.prompts import build_reply_messages, build_reply_repair_messages
@@ -444,3 +445,50 @@ def test_reply_metrics_counts_only_reply_purposes(client, db):
     assert metrics["output_tokens"] == 10
     assert metrics["latency_ms"] == 40
     assert metrics["cost_usd"] == 0.002
+
+
+def test_edit_cannot_change_a_draft_approved_meanwhile(client, db, session_factory, monkeypatch):
+    """An edit racing an approval must not rewrite the text the human approved."""
+    ticket = _ticket_with_draft(db, ext="d-race-edit", body="Approved wording.")
+    real_utcnow = __import__("app.routers.reply", fromlist=["utcnow"]).utcnow
+
+    def approve_meanwhile():
+        other = session_factory()
+        try:
+            draft = other.scalars(select(ReplyDraft).where(ReplyDraft.ticket_id == ticket.id)).one()
+            draft.state = "approved"
+            other.commit()
+        finally:
+            other.close()
+        return real_utcnow()
+
+    monkeypatch.setattr("app.routers.reply.utcnow", approve_meanwhile)
+    response = client.put(f"/tickets/{ticket.id}/reply", json={"body": "Late edit."})
+    assert response.status_code == 409
+
+    db.expire_all()
+    draft = db.scalars(select(ReplyDraft).where(ReplyDraft.ticket_id == ticket.id)).one()
+    assert (draft.state, draft.body) == ("approved", "Approved wording.")
+
+
+def test_discard_loses_to_an_approval_meanwhile(client, db, session_factory, monkeypatch):
+    ticket = _ticket_with_draft(db, ext="d-race-discard")
+    real_utcnow = __import__("app.routers.reply", fromlist=["utcnow"]).utcnow
+
+    def approve_meanwhile():
+        other = session_factory()
+        try:
+            draft = other.scalars(select(ReplyDraft).where(ReplyDraft.ticket_id == ticket.id)).one()
+            draft.state = "approved"
+            other.commit()
+        finally:
+            other.close()
+        return real_utcnow()
+
+    monkeypatch.setattr("app.routers.reply.utcnow", approve_meanwhile)
+    response = client.post(f"/tickets/{ticket.id}/reply/discard")
+    assert response.status_code == 409
+
+    db.expire_all()
+    draft = db.scalars(select(ReplyDraft).where(ReplyDraft.ticket_id == ticket.id)).one()
+    assert draft.state == "approved"
