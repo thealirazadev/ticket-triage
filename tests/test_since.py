@@ -32,3 +32,17 @@ def test_values_normalize_to_the_same_aware_utc_instant(raw):
 def test_malformed_value_is_rejected(raw):
     with pytest.raises(ValidationError):
         parse_since(raw)
+
+
+@pytest.mark.parametrize("raw", ["0001-01-01T00:30:00+01:00", "9999-12-31T23:30:00-01:00"])
+def test_value_outside_the_datetime_range_in_utc_is_rejected(raw):
+    # Valid ISO-8601 whose UTC instant falls before year 1 or after year 9999
+    # raised OverflowError, which reached the client as a 500.
+    with pytest.raises(ValidationError):
+        parse_since(raw)
+
+
+def test_out_of_range_since_is_a_422_on_the_api(client):
+    response = client.get("/stats", params={"since": "0001-01-01T00:00:00+01:00"})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"

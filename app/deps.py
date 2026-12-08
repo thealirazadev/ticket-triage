@@ -53,4 +53,8 @@ def parse_since(since: str | None) -> datetime | None:
         raise ValidationError("since must be an ISO-8601 timestamp.") from exc
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
+    try:
+        return parsed.astimezone(UTC)
+    except OverflowError as exc:
+        # An offset can push the UTC instant past year 1 or year 9999.
+        raise ValidationError("since is outside the supported date range.") from exc
