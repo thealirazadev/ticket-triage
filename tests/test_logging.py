@@ -125,7 +125,7 @@ def test_database_errors_do_not_embed_ticket_text(db):
         db.commit()
     db.rollback()
     message = str(excinfo.value)
-    assert "UNIQUE" in message
+    assert "unique" in message.lower()
     for secret in ("dana@example.com", "Private subject", "4111"):
         assert secret not in message
     assert "parameters hidden" in message

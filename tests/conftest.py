@@ -8,6 +8,7 @@ by calling ``process_next_ticket`` directly.
 """
 
 import json
+import os
 from collections.abc import Callable
 
 import httpx
@@ -15,6 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app import deps
@@ -42,10 +44,28 @@ _BASE_ENV = {
 }
 
 
+def _reset_postgres(url: str) -> None:
+    """Give the next test an empty public schema on a shared Postgres database."""
+    engine = create_engine(url, future=True)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("DROP SCHEMA public CASCADE"))
+            conn.execute(text("CREATE SCHEMA public"))
+    finally:
+        engine.dispose()
+
+
 @pytest.fixture
 def settings(tmp_path, monkeypatch) -> Settings:
-    db_path = tmp_path / "test.db"
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_path}")
+    # TEST_DATABASE_URL runs the suite against a real Postgres database instead
+    # (one that may be wiped: its public schema is dropped before every test).
+    # By default each test gets its own temporary SQLite file.
+    postgres_url = os.environ.get("TEST_DATABASE_URL", "")
+    if postgres_url:
+        _reset_postgres(postgres_url)
+        monkeypatch.setenv("DATABASE_URL", postgres_url)
+    else:
+        monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
     for key, value in _BASE_ENV.items():
         monkeypatch.setenv(key, value)
     get_settings.cache_clear()
@@ -68,7 +88,8 @@ def no_backoff(monkeypatch) -> None:
 @pytest.fixture
 def session_factory(settings):
     engine = make_engine(settings.database_url)
-    return make_session_factory(engine)
+    yield make_session_factory(engine)
+    engine.dispose()
 
 
 @pytest.fixture
@@ -94,6 +115,7 @@ def client(settings, session_factory) -> TestClient:
     app.dependency_overrides[deps.get_db] = _override_get_db
     with TestClient(app) as test_client:
         yield test_client
+    app.state.engine.dispose()
 
 
 @pytest.fixture
