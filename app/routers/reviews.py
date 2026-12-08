@@ -142,6 +142,7 @@ def retriage_outage_tickets(db: Session = Depends(get_db)) -> RetriageOut:
             queue=None,
             triage_error=None,
             claimed_at=None,
+            claim_attempts=0,
             updated_at=utcnow(),
         )
     )

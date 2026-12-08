@@ -39,7 +39,8 @@ def claim_next_ticket(db: Session, settings: Settings) -> tuple[str, datetime] |
     workers (threads, processes, or replicas sharing one database) never triage
     the same ticket concurrently. A claim older than WORKER_CLAIM_TTL_SECONDS is
     treated as abandoned (its worker crashed mid-ticket) and may be retaken, which
-    keeps the at-least-once guarantee of decision 5.
+    keeps the at-least-once guarantee of decision 5. Every claim adds one to the
+    ticket's claim_attempts, which WORKER_MAX_CLAIM_ATTEMPTS caps.
     """
     while True:
         now = utcnow()
@@ -59,7 +60,7 @@ def claim_next_ticket(db: Session, settings: Settings) -> tuple[str, datetime] |
         result = db.execute(
             update(Ticket)
             .where(Ticket.id == ticket_id, claimable)
-            .values(claimed_at=now)
+            .values(claimed_at=now, claim_attempts=Ticket.claim_attempts + 1)
             .execution_options(synchronize_session=False)
         )
         db.commit()
@@ -105,6 +106,31 @@ def process_next_ticket(db: Session, client: LlmClient, settings: Settings) -> b
     ticket_id, claimed_at = claim
     ticket = db.get(Ticket, ticket_id, populate_existing=True)
     if ticket is None:  # pragma: no cover - tickets are never deleted
+        return True
+
+    cap = settings.worker_max_claim_attempts
+    if cap and ticket.claim_attempts > cap:
+        # Every allowed attempt ended without a saved result (typically the final
+        # write keeps failing), so another run would only pay the provider again.
+        # Hand the ticket to a reviewer instead.
+        if not _finish(
+            db,
+            ticket_id,
+            claimed_at,
+            status="needs_human",
+            queue=settings.default_queue,
+            triage_error="attempts_exhausted",
+        ):
+            return _claim_lost(db, ticket_id)
+        db.commit()
+        log.error(
+            "ticket attempts exhausted",
+            extra={
+                "ticket_id": ticket_id,
+                "error_code": "attempts_exhausted",
+                "attempts": cap,
+            },
+        )
         return True
 
     try:

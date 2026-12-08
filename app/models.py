@@ -21,7 +21,12 @@ from app.schemas.triage import INTENTS, PRIORITIES, SENTIMENTS
 # DB-level enums beyond the LLM label sets.
 CHANNELS: tuple[str, ...] = ("email", "web", "api")
 STATUSES: tuple[str, ...] = ("received", "triaged", "needs_human", "approved", "corrected")
-TRIAGE_ERRORS: tuple[str, ...] = ("parse_failed", "provider_error", "circuit_open")
+TRIAGE_ERRORS: tuple[str, ...] = (
+    "parse_failed",
+    "provider_error",
+    "circuit_open",
+    "attempts_exhausted",
+)
 LLM_PURPOSES: tuple[str, ...] = ("classify", "repair", "reply_draft", "reply_repair")
 LLM_OUTCOMES: tuple[str, ...] = ("ok", "parse_error", "timeout", "api_error")
 REPLY_STATES: tuple[str, ...] = ("draft", "approved", "discarded")
@@ -55,6 +60,11 @@ class Ticket(Base):
     # Set when a worker takes a received ticket; a claim older than
     # WORKER_CLAIM_TTL_SECONDS is treated as abandoned and may be retaken.
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Claims taken on this ticket since it last entered received; capped by
+    # WORKER_MAX_CLAIM_ATTEMPTS.
+    claim_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
