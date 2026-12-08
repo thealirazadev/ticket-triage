@@ -19,6 +19,13 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- Two reviewers acting on the same ticket at once no longer both succeed.
+  Approve and correct now check the ticket's status and write it in one
+  conditional update, so the slower request gets `409 invalid_state` instead
+  of overwriting an approval with a correction (or the reverse). Reply drafts
+  get the same guard: an edit that races an approval can no longer change the
+  text after a reviewer approved it, and approve/discard cannot overturn each
+  other.
 - Running more than one triage worker against the same database (several
   uvicorn processes or replicas) no longer classifies a ticket twice or lets
   one worker overwrite another's result. Workers now claim a ticket with a
