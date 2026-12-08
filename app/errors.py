@@ -10,6 +10,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = logging.getLogger("app.errors")
@@ -83,6 +84,14 @@ def register_exception_handlers(app: FastAPI) -> None:
         code = mapping.get(exc.status_code, "internal_error")
         message = exc.detail if isinstance(exc.detail, str) else "Request could not be processed."
         return _error_response(exc.status_code, code, message)
+
+    @app.exception_handler(DataError)
+    async def _handle_data_error(_: Request, exc: DataError) -> JSONResponse:
+        # The database refused a value the request supplied (a NUL character in
+        # a path or query value on Postgres, for instance). That is bad input,
+        # not a server fault. Bound parameters are hidden from the message.
+        log.warning("database rejected a request value", extra={"error_code": "validation_error"})
+        return _error_response(422, "validation_error", "A request value could not be processed.")
 
     @app.exception_handler(Exception)
     async def _handle_unexpected(_: Request, exc: Exception) -> JSONResponse:

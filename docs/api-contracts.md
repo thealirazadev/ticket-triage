@@ -118,6 +118,7 @@ Ingest a ticket. Idempotent by `external_id`.
   - `body`: required, 1-50,000 chars.
   - `sender`: required, 1-320 chars (opaque identifier; not strictly validated as an email).
   - `channel`: required, one of the channel enum.
+  - NUL characters (U+0000) are removed from `subject` and `body`, which Postgres cannot store; an `external_id` or `sender` containing one is a `422`.
 
 - Success `201`: the Ticket shape with `status: "received"`, `queue: null`, `triage: null`.
 - Idempotent replay `200`: the same `external_id` returns the **existing** ticket in whatever state it is now (possibly already `triaged`). Body fields of the replay are ignored; nothing is updated. This makes webhook retries safe.
@@ -146,7 +147,7 @@ Generic email-webhook JSON shape, mapped onto the same ticket. Unknown extra fie
 }
 ```
 
-  - `message_id` -> `external_id` (required, 1-128), `from` -> `sender` (required, 1-320), `text` -> `body` (required, 1-50,000), `subject` -> `subject` (optional; empty or missing is stored as `(no subject)`), `channel` fixed to `email`.
+  - `message_id` -> `external_id` (required, 1-128), `from` -> `sender` (required, 1-320), `text` -> `body` (required, 1-50,000), `subject` -> `subject` (optional; empty or missing is stored as `(no subject)`), `channel` fixed to `email`. NUL characters are handled as for `POST /tickets`.
 
 - Responses and errors: identical to `POST /tickets` (`201` create, `200` idempotent replay, `422`, `401`).
 

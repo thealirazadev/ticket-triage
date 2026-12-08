@@ -1,7 +1,8 @@
 """Review-workflow request and export schemas."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.text import drop_nul
 from app.schemas.triage import Intent, Priority, Sentiment
 
 
@@ -14,6 +15,8 @@ class CorrectRequest(BaseModel):
     priority: Priority
     sentiment: Sentiment
     note: str | None = Field(default=None, max_length=1000)
+
+    _drop_nul = field_validator("note", mode="before")(drop_nul)
 
 
 class RetriageOut(BaseModel):
