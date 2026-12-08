@@ -344,3 +344,21 @@ def test_approve_loses_to_a_concurrent_correct(client, db, session_factory, monk
 
     db.expire_all()
     assert db.get(Ticket, ticket.id).status == "corrected"
+
+
+def test_export_redact_masks_contact_details(client, db):
+    ticket = _triaged(db, "t-redact")
+    ticket.sender = "jane.doe@corp.example"
+    ticket.subject = "Call me on +1 (415) 555-0134"
+    ticket.body = "Send the invoice to billing@corp.example, card 4111 1111 1111 1111. Order 12345."
+    db.commit()
+    client.post(f"/tickets/{ticket.id}/approve")
+
+    plain = json.loads(client.get("/corrections/export").text)
+    assert plain["sender"] == "jane.doe@corp.example"
+
+    line = json.loads(client.get("/corrections/export", params={"redact": "true"}).text)
+    assert line["sender"] == "customer@example.com"
+    assert line["subject"] == "Call me on [number]"
+    assert line["body"] == "Send the invoice to redacted@example.com, card [number]. Order 12345."
+    assert line["intent"] == "bug" and line["external_id"] == "t-redact"

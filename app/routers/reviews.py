@@ -155,7 +155,12 @@ def retriage_outage_tickets(db: Session = Depends(get_db)) -> RetriageOut:
 def export_corrections(
     db: Session = Depends(get_db),
     since: str | None = Query(default=None),
+    redact: bool = Query(default=False),
 ) -> StreamingResponse:
-    """Stream gold-labeled tickets (approved + corrected) as JSONL."""
+    """Stream gold-labeled tickets (approved + corrected) as JSONL.
+
+    ``redact=true`` masks the sender, email addresses, and phone-like numbers."""
     since_dt = parse_since(since)
-    return StreamingResponse(export_lines(db, since_dt), media_type="application/x-ndjson")
+    return StreamingResponse(
+        export_lines(db, since_dt, redact=redact), media_type="application/x-ndjson"
+    )
