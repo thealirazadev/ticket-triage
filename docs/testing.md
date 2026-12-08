@@ -43,6 +43,16 @@ uv run pytest                        # full suite, no network, no secrets
 uv run pytest tests/test_worker.py   # one file
 ```
 
+Production runs on Postgres, which is stricter than SQLite (string lengths,
+NUL characters, timestamp types). To run the same suite against Postgres, point
+`TEST_DATABASE_URL` at a throwaway database; its `public` schema is dropped and
+re-migrated before every test:
+
+```bash
+uv sync --extra prod
+TEST_DATABASE_URL=postgresql+psycopg://postgres@localhost:5432/ticket_triage_test uv run pytest
+```
+
 Build gate (Python service - clean sync plus importable app plus migratable schema):
 
 ```bash
