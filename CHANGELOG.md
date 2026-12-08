@@ -23,6 +23,11 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- NUL characters no longer break writes on Postgres. They are dropped from
+  ticket subjects and bodies, correction notes, edited replies, and model
+  answers; an `external_id`, `message_id`, or `sender` containing one is a
+  `422`. Before, the request failed with a `500`, and a model answer carrying
+  one left its ticket claimed and re-triaged (and re-billed) every claim TTL.
 - Two reviewers acting on the same ticket at once no longer both succeed.
   Approve and correct now check the ticket's status and write it in one
   conditional update, so the slower request gets `409 invalid_state` instead

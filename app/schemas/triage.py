@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.text import drop_nul
+
 # Canonical label sets. Changing these is a contract-level change (see docs/decisions.md).
 INTENTS: tuple[str, ...] = (
     "billing",
@@ -50,4 +52,5 @@ class TriageResult(BaseModel):
     @field_validator("summary", mode="before")
     @classmethod
     def _strip_summary(cls, value: object) -> object:
+        value = drop_nul(value)
         return value.strip() if isinstance(value, str) else value

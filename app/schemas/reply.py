@@ -11,6 +11,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
+from app.schemas.text import drop_nul
 from app.schemas.tickets import MetricsOut, UtcDatetime
 
 # A suggested first reply is short by design; longer output is a signal the model
@@ -69,6 +70,7 @@ class ReplyDraftResult(BaseModel):
     @field_validator("reply", mode="before")
     @classmethod
     def _strip(cls, value: object) -> object:
+        value = drop_nul(value)
         return value.strip() if isinstance(value, str) else value
 
     @field_validator("reply")
@@ -92,6 +94,8 @@ class ReplyEditRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     body: str = Field(min_length=1, max_length=MAX_REPLY_CHARS)
+
+    _drop_nul = field_validator("body", mode="before")(drop_nul)
 
 
 class ReplyDraftOut(BaseModel):

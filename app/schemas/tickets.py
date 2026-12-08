@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from app.models import CHANNELS
+from app.schemas.text import drop_nul, refuse_nul
 from app.schemas.triage import Intent, Priority, Sentiment
 
 
@@ -40,6 +41,9 @@ class TicketCreateRequest(BaseModel):
     sender: str = Field(min_length=1, max_length=320)
     channel: str
 
+    _drop_nul = field_validator("subject", "body", mode="before")(drop_nul)
+    _refuse_nul = field_validator("external_id", "sender")(refuse_nul)
+
     @field_validator("channel")
     @classmethod
     def _check_channel(cls, value: str) -> str:
@@ -64,6 +68,9 @@ class EmailWebhookRequest(BaseModel):
     sender: str = Field(min_length=1, max_length=320)
     text: str = Field(min_length=1, max_length=50_000)
     subject: str | None = Field(default=None, max_length=500)
+
+    _drop_nul = field_validator("subject", "text", mode="before")(drop_nul)
+    _refuse_nul = field_validator("message_id", "sender")(refuse_nul)
 
     @model_validator(mode="before")
     @classmethod
