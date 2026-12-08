@@ -6,7 +6,7 @@ a null condition is a wildcard. No match resolves to the default queue.
 
 from collections.abc import Iterable, Sequence
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.models import RoutingRule
@@ -38,7 +38,16 @@ def load_rules(db: Session) -> list[RoutingRule]:
 
 def replace_rules(db: Session, rules: Iterable[RuleIn]) -> None:
     """Atomically replace the whole ordered rule set. Positions come from array
-    order (1-based). The caller commits; on error nothing is persisted."""
+    order (1-based). The caller commits; on error nothing is persisted.
+
+    Concurrent replacements are serialized so the last one to commit wins. On
+    Postgres a second replace that overlapped the first could not see the
+    first's new rows, deleted nothing, and then collided on their positions;
+    the table lock (which still lets readers through) makes it wait and then
+    delete them. SQLite already serializes writers.
+    """
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("LOCK TABLE routing_rules IN SHARE ROW EXCLUSIVE MODE"))
     db.execute(delete(RoutingRule))
     for position, rule in enumerate(rules, start=1):
         db.add(
