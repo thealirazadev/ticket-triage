@@ -44,6 +44,12 @@ class Settings(BaseSettings):
     # How long a worker's claim on a ticket is honoured before another worker may
     # retake it. Must comfortably exceed the worst-case classify + repair time.
     worker_claim_ttl_seconds: float = 300.0
+    # How many times one ticket may be claimed for triage. A ticket whose result
+    # cannot be saved (a database error on the final write) would otherwise be
+    # re-run, with new provider calls, every claim TTL forever. The claim after
+    # the last attempt moves it to needs_human with triage_error
+    # attempts_exhausted instead. 0 disables the cap.
+    worker_max_claim_attempts: int = Field(default=3, ge=0)
 
     # Circuit breaker
     circuit_failure_threshold: int = 5

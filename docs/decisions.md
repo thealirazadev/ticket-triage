@@ -56,7 +56,11 @@ Each worker claims a ticket with a conditional `UPDATE ... SET claimed_at` befor
 provider, and writes its result only while it still holds that claim. Several uvicorn processes or
 replicas sharing one database therefore never pay for the same ticket twice or overwrite each
 other's result. A claim older than `WORKER_CLAIM_TTL_SECONDS` counts as abandoned, so a ticket
-whose worker crashed is retried once the TTL passes rather than immediately on restart.
+whose worker crashed is retried once the TTL passes rather than immediately on restart. Retries are
+capped by `WORKER_MAX_CLAIM_ATTEMPTS` (default 3): a ticket whose result cannot be saved, for
+example because the database refuses the final write, would otherwise pay the provider again every
+TTL forever, so the claim after the last attempt moves it to `needs_human` with
+`triage_error = "attempts_exhausted"` for a reviewer.
 
 ## 6. An outage degrades triage, never ingestion
 

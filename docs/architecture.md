@@ -154,9 +154,10 @@ Five tables, all keyed by `uuid4().hex` TEXT ids except `routing_rules` (small, 
 | body          | TEXT      | NOT NULL, 1-50,000 chars                                           |
 | status        | TEXT      | CHECK in (`received`, `triaged`, `needs_human`, `approved`, `corrected`) |
 | queue         | TEXT NULL | assigned queue name; null until triage                             |
-| triage_error  | TEXT NULL | why triage fell back: `parse_failed`, `provider_error`, `circuit_open`; NULL on a `needs_human` ticket when an unexpected internal error stopped triage (the traceback is in the log) |
+| triage_error  | TEXT NULL | why triage fell back: `parse_failed`, `provider_error`, `circuit_open`, `attempts_exhausted` (claimed `WORKER_MAX_CLAIM_ATTEMPTS` times without a saved result); NULL on a `needs_human` ticket when an unexpected internal error stopped triage (the traceback is in the log) |
 | created_at    | TIMESTAMP | UTC                                                                |
 | claimed_at    | TIMESTAMP NULL | set when a worker claims a `received` ticket, cleared when it leaves `received`; a claim older than `WORKER_CLAIM_TTL_SECONDS` is treated as abandoned and retaken |
+| claim_attempts | INTEGER  | NOT NULL DEFAULT 0; claims taken since the ticket last entered `received` (reset by `POST /reviews/retriage`) |
 | updated_at    | TIMESTAMP | UTC                                                                |
 
 Status transitions: `received -> triaged`, `received -> needs_human`, `triaged -> approved`, `triaged -> corrected`, `needs_human -> corrected`. Nothing else; endpoints guard with `409 invalid_state`.
@@ -291,6 +292,7 @@ External dependencies at runtime: the LLM provider API (network) and the databas
 | `WORKER_ENABLED`           | no       | `true`                      | Start the triage worker thread.                    |
 | `WORKER_POLL_SECONDS`      | no       | `2`                         | Worker poll interval.                              |
 | `WORKER_CLAIM_TTL_SECONDS` | no       | `300`                       | Age after which a worker's ticket claim is treated as abandoned and retaken. |
+| `WORKER_MAX_CLAIM_ATTEMPTS`| no       | `3`                         | Triage runs per ticket before it goes to `needs_human` with `attempts_exhausted`; `0` = no cap. |
 | `CIRCUIT_FAILURE_THRESHOLD`| no       | `5`                         | Consecutive failures before the circuit opens.     |
 | `CIRCUIT_COOLDOWN_SECONDS` | no       | `60`                        | How long the circuit stays open.                   |
 | `EVAL_REGRESSION_THRESHOLD`| no       | `0.02`                      | Allowed metric drop vs baseline.                   |

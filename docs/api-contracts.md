@@ -226,7 +226,7 @@ Set the correct labels. Valid from `triaged` or `needs_human`. A full snapshot: 
 
 ## POST /reviews/retriage
 
-Send tickets that fell back during a provider outage back to the worker. Moves every `needs_human` ticket whose `triage_error` is `provider_error` or `circuit_open` to `received`, clearing `queue` and `triage_error`. Tickets with `parse_failed` or no error code are left for a reviewer. Call it once the provider is healthy again; repeated calls are safe.
+Send tickets that fell back during a provider outage back to the worker. Moves every `needs_human` ticket whose `triage_error` is `provider_error` or `circuit_open` to `received`, clearing `queue` and `triage_error`. Tickets with `parse_failed`, `attempts_exhausted` or no error code are left for a reviewer. Call it once the provider is healthy again; repeated calls are safe.
 
 - Request: empty body.
 - Success `200`: `{"requeued": 12}`, the number of tickets moved.

@@ -22,6 +22,7 @@
 - `tests/test_classifier.py` - clean parse, repair success (attempts=2), double failure -> `TriageFailure(parse_failed)`, normalization, truncation of long bodies.
 - `tests/test_routing.py` - rule order, wildcards, AND semantics, empty rule set, default queue.
 - `tests/test_worker.py` - received -> triaged happy path, needs_human on parse/provider/circuit failures, per-ticket exception containment (an unexpected error moves the ticket to needs_human and the next poll moves on), restart-resume (re-run picks up remaining received tickets).
+- `tests/test_attempt_cap.py` - a ticket whose triage result keeps failing to save stops at `WORKER_MAX_CLAIM_ATTEMPTS` and lands in `needs_human` with `attempts_exhausted` (no further provider calls), `0` disables the cap, retriage resets the count, and migration `0005` round-trips.
 - `tests/test_reviews.py` - pending ordering, approve/correct state machine (every `409`), correction re-routing, export line shape and `since` filter.
 - `tests/test_rules_api.py` - list, transactional replace, all validation rejections, empty set.
 - `tests/test_stats.py` - aggregates match direct queries, `since` filter, zeros on empty DB.

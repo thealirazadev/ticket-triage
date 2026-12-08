@@ -23,6 +23,12 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- A ticket whose triage result keeps failing to save (a database error on the
+  final write) is no longer re-run, with new provider calls, every
+  `WORKER_CLAIM_TTL_SECONDS` forever. After `WORKER_MAX_CLAIM_ATTEMPTS` runs
+  (default 3, `0` turns the cap off) the next claim moves it to `needs_human`
+  with `triage_error = "attempts_exhausted"`, where reviewers see it.
+  `POST /reviews/retriage` resets the count. Adds migration `0005`.
 - Two `PUT /rules` requests that overlap on Postgres no longer fail with a
   `500` (duplicate rule position); the second waits for the first and the last
   one to commit wins.
