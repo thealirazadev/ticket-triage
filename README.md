@@ -442,6 +442,9 @@ uv run python -m evals.run --fixtures evals/fixtures.jsonl        # full run + g
 uv run python -m evals.run --fixtures evals/fixtures.jsonl --limit 5   # smoke run (gate skipped)
 ```
 
+`EVAL_FIXTURES_PATH` in the environment sets the default for `--fixtures`. It is
+read by the eval runner only, not from `.env`.
+
 Against the real provider (spends provider budget), omit `--fixtures` so the
 pipeline calls the configured `LLM_BASE_URL`:
 
