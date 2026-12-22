@@ -204,6 +204,22 @@ def test_bad_fixtures_exit_2(eval_env, tmp_path, capsys):
     assert "needs string 'external_id' and 'content'" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("body", ["[]", '{"metrics": {}}', '{"metrics": {"intent": "x"}}'])
+def test_malformed_baseline_exits_2(eval_env, tmp_path, capsys, body):
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(body)
+    assert run.main(["--fixtures", "evals/fixtures.jsonl", "--baseline", str(baseline)]) == 2
+    assert "is malformed" in capsys.readouterr().err
+    assert (
+        run.main(
+            ["--fixtures", "evals/fixtures.jsonl", "--baseline", str(baseline)]
+            + ["--update-baseline"]
+        )
+        == 0
+    )
+    assert json.loads(baseline.read_text())["metrics"]["intent"]["accuracy"] > 0
+
+
 def test_update_baseline_refuses_a_partial_run(eval_env, tmp_path, capsys):
     baseline = tmp_path / "baseline.json"
     code = run.main(

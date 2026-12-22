@@ -384,9 +384,17 @@ def load_baseline(path: str) -> dict | None:
         return None
     try:
         with open(path, encoding="utf-8") as handle:
-            return json.load(handle)
+            baseline = json.load(handle)
     except (OSError, json.JSONDecodeError) as exc:
         raise EvalConfigError(f"cannot read baseline {path}: {exc}") from exc
+    try:
+        values = [baseline["metrics"][f][m] for f in FIELDS for m in ("accuracy", "macro_f1")]
+        values.append(baseline.get("parse_failure_rate", 0.0))
+    except (KeyError, TypeError, AttributeError):
+        values = [None]
+    if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in values):
+        raise EvalConfigError(f"baseline {path} is malformed; rerun with --update-baseline")
+    return baseline
 
 
 def build_baseline(metrics: dict, output: RunOutput, *, sha: str, model: str) -> dict:
@@ -481,7 +489,12 @@ def main(argv: list[str] | None = None) -> int:
             # The baseline keeps the full dataset's hash, so later full runs would be
             # gated against metrics from a handful of rows.
             raise EvalConfigError("--update-baseline needs the full dataset; drop --limit")
-        baseline = load_baseline(args.baseline)
+        try:
+            baseline = load_baseline(args.baseline)
+        except EvalConfigError:
+            if not args.update_baseline:
+                raise
+            baseline = None  # being replaced anyway
         # A changed dataset invalidates the comparison: fail fast before spending
         # on provider calls, unless we are explicitly rewriting the baseline.
         if baseline is not None and not args.update_baseline:
