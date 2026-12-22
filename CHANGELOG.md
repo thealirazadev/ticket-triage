@@ -23,6 +23,9 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- A provider usage count that is not a non-negative integer (a string, a
+  bool) is recorded as unknown instead of breaking the cost math, which used
+  to drop the call's `llm_calls` row and send the ticket to `needs_human`.
 - The eval runner no longer writes a baseline or fixtures file from a run where a
   row hit a provider error, or a baseline from a `--limit` run; either one would
   lower the bar later runs are gated against.

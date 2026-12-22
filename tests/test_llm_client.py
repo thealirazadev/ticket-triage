@@ -45,6 +45,21 @@ def test_ok_records_one_row_with_cost_and_latency(db, make_llm_client):
     assert row.latency_ms >= 0
 
 
+def test_malformed_usage_counts_are_recorded_as_unknown(db, make_llm_client):
+    usage = {"prompt_tokens": "100", "completion_tokens": True}
+    body = {"choices": [{"message": {"content": triage_json()}}], "usage": usage}
+    client = make_llm_client(lambda _r: httpx.Response(200, json=body))
+    result = client.complete(db, MESSAGES, purpose="classify")
+    db.commit()
+
+    from app.models import LlmCall
+
+    row = db.query(LlmCall).one()
+    assert (row.outcome, row.input_tokens, row.output_tokens) == ("ok", None, None)
+    assert float(row.cost_usd) == 0
+    assert "account_access" in result.content
+
+
 def test_missing_usage_records_null_tokens_zero_cost(db, make_llm_client):
     def handler(_request):
         return httpx.Response(200, json={"choices": [{"message": {"content": triage_json()}}]})

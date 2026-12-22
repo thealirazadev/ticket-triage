@@ -164,8 +164,8 @@ class LlmClient:
         outcome, content, usage, detail = self._attempt_with_retries(payload)
         latency_ms = int((time.monotonic() - started) * 1000)
 
-        input_tokens = usage.get("prompt_tokens") if usage else None
-        output_tokens = usage.get("completion_tokens") if usage else None
+        input_tokens = _token_count(usage, "prompt_tokens")
+        output_tokens = _token_count(usage, "completion_tokens")
         call = LlmCall(
             id=uuid4().hex,
             ticket_id=ticket_id,
@@ -311,6 +311,17 @@ def retry_after_seconds(response: httpx.Response) -> float | None:
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
     return max((when - datetime.now(UTC)).total_seconds(), 0.0)
+
+
+def _token_count(usage: dict | None, key: str) -> int | None:
+    """A usage count, or None when absent or not a non-negative integer.
+
+    A count sent as a string or a bool would otherwise break the cost math and
+    escape the client as an unhandled error, losing the call's llm_calls row."""
+    value = usage.get(key) if usage else None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
 
 
 def _finite_non_negative(raw: str) -> float | None:
