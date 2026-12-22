@@ -39,6 +39,40 @@ jobs:
       - name: Tests
         run: uv run pytest
 
+  # Production runs on Postgres, which is stricter than SQLite (string lengths, NUL
+  # characters, timestamp types) and takes the routing_rules table lock, so the whole
+  # suite runs against it too (docs/testing.md).
+  test-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ticket_triage_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: "0.11.28"
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Sync dependencies with the Postgres driver
+        run: uv sync --frozen --extra prod
+      - name: Tests against Postgres
+        run: uv run --frozen --extra prod pytest
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ticket_triage_test
+
   # Detect whether a PR changes anything that can move classification behavior.
   changes:
     runs-on: ubuntu-latest

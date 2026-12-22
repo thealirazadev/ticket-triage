@@ -47,7 +47,7 @@ uv run pytest tests/test_worker.py   # one file
 Production runs on Postgres, which is stricter than SQLite (string lengths,
 NUL characters, timestamp types). To run the same suite against Postgres, point
 `TEST_DATABASE_URL` at a throwaway database; its `public` schema is dropped and
-re-migrated before every test:
+re-migrated before every test. CI runs it on every push in the `test-postgres` job:
 
 ```bash
 uv sync --extra prod
