@@ -172,6 +172,39 @@ def test_main_update_baseline_writes_file(eval_env, tmp_path, capsys):
     assert "dataset_sha256" in written
 
 
+def test_update_baseline_refuses_a_partial_run(eval_env, tmp_path, capsys):
+    baseline = tmp_path / "baseline.json"
+    code = run.main(
+        ["--fixtures", "evals/fixtures.jsonl", "--baseline", str(baseline)]
+        + ["--update-baseline", "--limit", "5"]
+    )
+    assert code == 2
+    assert "drop --limit" in capsys.readouterr().err
+    assert not baseline.exists()
+
+
+def test_update_baseline_refuses_a_run_with_provider_errors(
+    eval_env, tmp_path, capsys, monkeypatch
+):
+    real = run.classify_ticket
+    seen: list[str] = []
+
+    def flaky(*args, **kwargs):
+        seen.append(kwargs["subject"])
+        if len(seen) == 1:
+            raise run.TriageFailure("provider_error")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(run, "classify_ticket", flaky)
+    baseline = tmp_path / "baseline.json"
+    code = run.main(
+        ["--fixtures", "evals/fixtures.jsonl", "--baseline", str(baseline), "--update-baseline"]
+    )
+    assert code == 2
+    assert "1 rows hit a provider error" in capsys.readouterr().err
+    assert not baseline.exists()
+
+
 def test_record_writes_replayable_fixtures(eval_env, tmp_path, monkeypatch):
     fixtures = run.load_fixtures("evals/fixtures.jsonl")
     rows = run.load_dataset("evals/dataset.jsonl")[:3]

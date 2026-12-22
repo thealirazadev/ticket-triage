@@ -23,6 +23,9 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- The eval runner no longer writes a baseline or fixtures file from a run where a
+  row hit a provider error, or a baseline from a `--limit` run; either one would
+  lower the bar later runs are gated against.
 - A ticket whose triage result keeps failing to save (a database error on the
   final write) is no longer re-run, with new provider calls, every
   `WORKER_CLAIM_TTL_SECONDS` forever. After `WORKER_MAX_CLAIM_ATTEMPTS` runs

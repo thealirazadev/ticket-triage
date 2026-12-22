@@ -454,6 +454,10 @@ uv run python -m evals.run --update-baseline    # rewrite the baseline after an 
 uv run python -m evals.run --record evals/fixtures.jsonl --update-baseline   # re-record both
 ```
 
+`--update-baseline` and `--record` write nothing (exit 2) when any row hit a provider
+error, and `--update-baseline` refuses `--limit`: a baseline taken during an outage or
+from a few rows would lower the bar every later run is gated against.
+
 Results on 2026-11-09 with `claude-haiku-5-5` (85 rows, prompt v1, $0.29):
 
 | field | accuracy | macro-F1 |

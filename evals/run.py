@@ -439,6 +439,10 @@ def main(argv: list[str] | None = None) -> int:
         _require_provider(settings, fixtures)
         if args.record and fixtures is not None:
             raise EvalConfigError("--record needs a real provider run; drop --fixtures")
+        if args.update_baseline and args.limit:
+            # The baseline keeps the full dataset's hash, so later full runs would be
+            # gated against metrics from a handful of rows.
+            raise EvalConfigError("--update-baseline needs the full dataset; drop --limit")
         baseline = load_baseline(args.baseline)
         # A changed dataset invalidates the comparison: fail fast before spending
         # on provider calls, unless we are explicitly rewriting the baseline.
@@ -461,9 +465,6 @@ def main(argv: list[str] | None = None) -> int:
         progress=sys.stderr.isatty(),
         recorded=recorded,
     )
-    if args.record and recorded is not None:
-        with open(args.record, "w", encoding="utf-8") as handle:
-            handle.writelines(json.dumps(entry) + "\n" for entry in recorded)
     metrics = compute_metrics(output)
     model = settings.llm_model or "(none)"
     report = render_report(
@@ -477,6 +478,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(report)
 
+    if output.provider_errors and (args.update_baseline or args.record):
+        # Rows lost to an outage score as wrong (or go unrecorded), so writing them
+        # would lower the bar every later run is gated against.
+        print(
+            f"error: {output.provider_errors} rows hit a provider error; "
+            "nothing written, rerun when the provider is healthy",
+            file=sys.stderr,
+        )
+        return 2
+    if args.record and recorded is not None:
+        with open(args.record, "w", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(entry) + "\n" for entry in recorded)
     if args.update_baseline:
         new_baseline = build_baseline(metrics, output, sha=sha, model=model)
         _print_baseline_change(baseline, new_baseline)
