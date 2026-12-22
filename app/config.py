@@ -16,13 +16,16 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_base_url: str = ""
     llm_model: str = ""
-    llm_timeout_seconds: float = 30.0
-    llm_max_retries: int = 2
+    # Bounds below refuse values that cannot work rather than misbehaving quietly:
+    # a negative retry count made no provider call at all, a zero poll interval
+    # spun on the database, and a zero claim TTL let two workers triage one ticket.
+    llm_timeout_seconds: float = Field(default=30.0, gt=0)
+    llm_max_retries: int = Field(default=2, ge=0)
     # Longest provider-requested Retry-After the client will sleep through before
     # retrying; a longer one fails the call at once.
-    llm_max_retry_after_seconds: float = 30.0
-    llm_price_input_per_mtok: float = 0.0
-    llm_price_output_per_mtok: float = 0.0
+    llm_max_retry_after_seconds: float = Field(default=30.0, ge=0)
+    llm_price_input_per_mtok: float = Field(default=0.0, ge=0)
+    llm_price_output_per_mtok: float = Field(default=0.0, ge=0)
     # Hard cap on tokens the provider may generate per call, so a runaway answer
     # cannot run up cost or latency. 0 sends no cap. LLM_MAX_TOKENS_PARAM is the
     # request field the provider reads it from: max_tokens is the widely accepted
@@ -40,10 +43,10 @@ class Settings(BaseSettings):
     # Routing / worker
     default_queue: str = "general"
     worker_enabled: bool = True
-    worker_poll_seconds: float = 2.0
+    worker_poll_seconds: float = Field(default=2.0, gt=0)
     # How long a worker's claim on a ticket is honoured before another worker may
     # retake it. Must comfortably exceed the worst-case classify + repair time.
-    worker_claim_ttl_seconds: float = 300.0
+    worker_claim_ttl_seconds: float = Field(default=300.0, gt=0)
     # How many times one ticket may be claimed for triage. A ticket whose result
     # cannot be saved (a database error on the final write) would otherwise be
     # re-run, with new provider calls, every claim TTL forever. The claim after
@@ -52,8 +55,8 @@ class Settings(BaseSettings):
     worker_max_claim_attempts: int = Field(default=3, ge=0)
 
     # Circuit breaker
-    circuit_failure_threshold: int = 5
-    circuit_cooldown_seconds: float = 60.0
+    circuit_failure_threshold: int = Field(default=5, ge=1)
+    circuit_cooldown_seconds: float = Field(default=60.0, ge=0)
 
     # Evals
     eval_regression_threshold: float = 0.02

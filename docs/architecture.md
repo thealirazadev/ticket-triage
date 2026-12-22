@@ -298,4 +298,6 @@ External dependencies at runtime: the LLM provider API (network) and the databas
 | `EVAL_REGRESSION_THRESHOLD`| no       | `0.02`                      | Allowed metric drop vs baseline.                   |
 | `LOG_LEVEL`                | no       | `INFO`                      | Structured logger level.                           |
 
-`.env.example` mirrors this table with dummy values.
+`.env.example` mirrors this table with dummy values. The service refuses to start when a
+value cannot work: a timeout, poll interval, or claim TTL of zero or less, a negative retry
+count, price, or cooldown, or a circuit threshold below 1.

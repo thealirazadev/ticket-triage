@@ -80,3 +80,24 @@ def test_invalid_cap_settings_are_rejected_at_startup(monkeypatch, name, value):
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("LLM_TIMEOUT_SECONDS", "0"),
+        ("LLM_MAX_RETRIES", "-1"),
+        ("LLM_MAX_RETRY_AFTER_SECONDS", "-5"),
+        ("LLM_PRICE_INPUT_PER_MTOK", "-1"),
+        ("LLM_PRICE_OUTPUT_PER_MTOK", "nan"),
+        ("WORKER_POLL_SECONDS", "0"),
+        ("WORKER_CLAIM_TTL_SECONDS", "0"),
+        ("CIRCUIT_FAILURE_THRESHOLD", "0"),
+        ("CIRCUIT_COOLDOWN_SECONDS", "-1"),
+    ],
+)
+def test_settings_that_cannot_work_are_rejected_at_startup(monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
