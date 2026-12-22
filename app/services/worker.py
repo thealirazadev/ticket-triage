@@ -30,6 +30,9 @@ from app.services.routing import load_rules, resolve_queue
 
 log = logging.getLogger("app.worker")
 
+# How long stop() waits, beyond one poll interval, for an in-flight ticket to finish.
+_STOP_GRACE_SECONDS = 5.0
+
 
 def claim_next_ticket(db: Session, settings: Settings) -> tuple[str, datetime] | None:
     """Atomically claim the oldest received ticket that no live worker holds.
@@ -304,7 +307,14 @@ class Worker:
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
-            self._thread.join(timeout=self._settings.worker_poll_seconds + 5)
+            self._thread.join(timeout=self._settings.worker_poll_seconds + _STOP_GRACE_SECONDS)
+            if self._thread.is_alive():
+                # Closing the client under an in-flight provider call would fail that
+                # ticket over to needs_human. Left alone, the daemon thread either
+                # finishes it or dies with the process, and its claim expires so the
+                # ticket is retried.
+                log.warning("worker stopped mid-ticket; the ticket will be retried")
+                return
         self._client.close()
         log.info("worker stopped")
 

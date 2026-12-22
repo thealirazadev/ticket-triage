@@ -282,3 +282,32 @@ def test_two_concurrent_workers_triage_each_ticket_once(session_factory, setting
     assert db.query(Triage).count() == len(ids)
     assert db.query(LlmCall).filter_by(purpose="classify").count() == len(ids)
     assert db.query(Ticket).filter_by(status="triaged").count() == len(ids)
+
+
+def test_stop_does_not_fail_an_in_flight_ticket(db, session_factory, settings, monkeypatch):
+    ticket = _received_ticket(db)
+    first_call, release = threading.Event(), threading.Event()
+    answers = iter(["not json", triage_json()])
+
+    def handler(request):
+        if not first_call.is_set():
+            first_call.set()
+            release.wait(10)
+        return httpx.Response(200, json=chat_response(next(answers, triage_json())))
+
+    monkeypatch.setattr(
+        worker, "LlmClient", lambda s: LlmClient(s, transport=httpx.MockTransport(handler))
+    )
+    monkeypatch.setattr(worker, "_STOP_GRACE_SECONDS", 0.0)
+    monkeypatch.setattr(settings, "worker_poll_seconds", 0.05)
+    background = worker.Worker(settings, session_factory)
+    background.start()
+    assert first_call.wait(10)
+
+    background.stop()  # returns while the first call is still in flight
+    release.set()
+    background._thread.join(10)
+
+    db.expire_all()
+    assert db.get(Ticket, ticket.id).status == "triaged"  # the repair call still went out
+    background._client.close()

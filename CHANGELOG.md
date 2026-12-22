@@ -23,6 +23,9 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- Shutting down while the worker is mid-ticket no longer closes the provider
+  client under it, which failed that ticket over to `needs_human`; the ticket
+  is finished or, if the process exits first, retried once its claim expires.
 - A malformed eval dataset or fixtures line (bad JSON, a missing field, an
   unknown gold label) or a malformed baseline exits 2 naming the file, instead
   of a traceback whose exit 1 reads as a regression. `--update-baseline`
