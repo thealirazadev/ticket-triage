@@ -172,6 +172,38 @@ def test_main_update_baseline_writes_file(eval_env, tmp_path, capsys):
     assert "dataset_sha256" in written
 
 
+@pytest.mark.parametrize(
+    ("line", "error"),
+    [
+        ("{not json", "invalid JSON"),
+        ("[1]", "not a JSON object"),
+        ('{"external_id": "x"}', "'channel' must be a string"),
+    ],
+)
+def test_main_bad_dataset_exits_2(eval_env, tmp_path, capsys, line, error):
+    dataset = tmp_path / "dataset.jsonl"
+    dataset.write_text(line + "\n")
+    code = run.main(["--fixtures", "evals/fixtures.jsonl", "--dataset", str(dataset)])
+    assert code == 2
+    assert f"dataset.jsonl:1: {error}" in capsys.readouterr().err
+
+
+def test_dataset_gold_labels_must_be_known(tmp_path):
+    row = json.loads(open("evals/dataset.jsonl").readline())
+    row["intent"] = "refunds"
+    path = tmp_path / "dataset.jsonl"
+    path.write_text(json.dumps(row) + "\n")
+    with pytest.raises(run.EvalConfigError, match="'intent' must be one of"):
+        run.load_dataset(str(path))
+
+
+def test_bad_fixtures_exit_2(eval_env, tmp_path, capsys):
+    fixtures = tmp_path / "fixtures.jsonl"
+    fixtures.write_text('{"external_id": "eval-0001"}\n')
+    assert run.main(["--fixtures", str(fixtures)]) == 2
+    assert "needs string 'external_id' and 'content'" in capsys.readouterr().err
+
+
 def test_update_baseline_refuses_a_partial_run(eval_env, tmp_path, capsys):
     baseline = tmp_path / "baseline.json"
     code = run.main(

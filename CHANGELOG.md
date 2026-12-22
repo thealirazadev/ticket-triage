@@ -23,6 +23,9 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- A malformed eval dataset or fixtures line (bad JSON, a missing field, an
+  unknown gold label) exits 2 naming the file and line, instead of a traceback
+  whose exit 1 reads as a regression.
 - `GET /tickets` and `GET /reviews/pending` order tickets that share a
   `created_at` by id, so paging through them no longer repeats or skips one.
 - A provider usage count that is not a non-negative integer (a string, a

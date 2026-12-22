@@ -72,15 +72,49 @@ class RunOutput:
 # --- data loading -------------------------------------------------------------
 
 
-def load_dataset(path: str) -> list[dict]:
+_TEXT_FIELDS = ("external_id", "channel", "sender", "subject", "body")
+
+
+def _read_jsonl(path: str, what: str) -> list[tuple[int, dict]]:
+    """Every non-blank line as a JSON object. A bad file is a config error (exit 2):
+    a traceback would exit 1, which the gate uses to mean a regression."""
+    rows = []
     try:
         with open(path, encoding="utf-8") as handle:
-            rows = [json.loads(line) for line in handle if line.strip()]
+            for number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise EvalConfigError(
+                        f"{what} {path}:{number}: invalid JSON ({exc.msg})"
+                    ) from None
+                if not isinstance(row, dict):
+                    raise EvalConfigError(f"{what} {path}:{number}: not a JSON object")
+                rows.append((number, row))
     except OSError as exc:
-        raise EvalConfigError(f"cannot read dataset {path}: {exc}") from exc
+        raise EvalConfigError(f"cannot read {what} {path}: {exc}") from exc
+    return rows
+
+
+def load_dataset(path: str) -> list[dict]:
+    rows = _read_jsonl(path, "dataset")
     if not rows:
         raise EvalConfigError(f"dataset {path} is empty")
-    return rows
+    for number, row in rows:
+        for key in _TEXT_FIELDS:
+            if not isinstance(row.get(key), str):
+                raise EvalConfigError(f"dataset {path}:{number}: '{key}' must be a string")
+        for field in FIELDS:
+            if row.get(field) not in LABELS[field]:
+                # An unknown gold label can never be predicted, so it would only lower
+                # accuracy without showing up in any per-label row.
+                raise EvalConfigError(
+                    f"dataset {path}:{number}: '{field}' must be one of "
+                    f"{', '.join(LABELS[field])}"
+                )
+    return [row for _, row in rows]
 
 
 def dataset_sha256(path: str) -> str:
@@ -91,12 +125,16 @@ def dataset_sha256(path: str) -> str:
 
 
 def load_fixtures(path: str) -> dict[str, str]:
-    try:
-        with open(path, encoding="utf-8") as handle:
-            entries = [json.loads(line) for line in handle if line.strip()]
-    except OSError as exc:
-        raise EvalConfigError(f"cannot read fixtures {path}: {exc}") from exc
-    return {entry["external_id"]: entry["content"] for entry in entries}
+    fixtures = {}
+    for number, entry in _read_jsonl(path, "fixtures"):
+        if not isinstance(entry.get("external_id"), str) or not isinstance(
+            entry.get("content"), str
+        ):
+            raise EvalConfigError(
+                f"fixtures {path}:{number}: needs string 'external_id' and 'content'"
+            )
+        fixtures[entry["external_id"]] = entry["content"]
+    return fixtures
 
 
 # --- pipeline execution -------------------------------------------------------
