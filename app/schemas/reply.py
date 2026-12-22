@@ -8,6 +8,7 @@ review of a draft.
 """
 
 import re
+import unicodedata
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
@@ -29,12 +30,19 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Bare hostnames ("verify at secure-billing.net"). Matching every TLD would
 # flag "Node.js" or "e.g.", so only the TLDs most used in phishing and in
 # ordinary links are checked; a scheme or www. prefix is caught above whatever
-# the TLD.
+# the TLD. Labels may be in any script: a look-alike such as Cyrillic
+# "раураl.com" must not slip through because its letters are not ASCII.
 _BARE_HOST = re.compile(
-    r"(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+"
+    r"(?<![\w@.-])(?:[^\W_](?:[\w-]*[^\W_])?\.)+"
     r"(?:com|net|org|io|co|app|dev|info|biz|xyz|me|ly|link|site|online|top|live|"
-    r"support|help|click|shop|store|ru|cn|uk|de|us|in)(?![\w-])(?:/\S*)?",
+    r"support|help|click|shop|store|ru|cn|uk|de|us|in|tk|ml|ga|cf|gq|pw|cc|ws|su)"
+    r"(?![\w-])(?:/\S*)?",
     re.IGNORECASE,
+)
+# A bare IPv4 address ("verify at 45.33.12.7/login") names a host with no TLD at all.
+_IPV4 = re.compile(
+    r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)"
+    r"(?![\w.])(?::\d+)?(?:/\S*)?"
 )
 
 
@@ -43,6 +51,9 @@ def find_unapproved_contacts(text: str, sender: str | None = None) -> list[str]:
     not contain. The ticket's own sender address is the one allowed exception:
     addressing the customer by the address they wrote from is harmless."""
     allowed = sender.strip().lower() if sender else None
+    # Fold compatibility forms first, so fullwidth letters and dots ("billing．com")
+    # read as the link they render as.
+    text = unicodedata.normalize("NFKC", text)
     found: list[str] = []
     for match in _URL.finditer(text):
         found.append(match.group(0))
@@ -52,6 +63,8 @@ def find_unapproved_contacts(text: str, sender: str | None = None) -> list[str]:
             found.append(match.group(0))
     without_emails = _EMAIL.sub(" ", without_urls)
     for match in _BARE_HOST.finditer(without_emails):
+        found.append(match.group(0))
+    for match in _IPV4.finditer(_BARE_HOST.sub(" ", without_emails)):
         found.append(match.group(0))
     return found
 

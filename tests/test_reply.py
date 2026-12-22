@@ -106,6 +106,22 @@ def test_parse_reply_rejects_links_and_foreign_addresses(text):
     assert "link(s) or email address(es)" in error
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Please verify your card at раураl.com today.",  # Cyrillic look-alike
+        "Please verify your card at secure-billing\uff0ecom today.",  # fullwidth dot
+        "Please verify your card at 45.33.12.7/verify today.",
+        "Please verify your card at 45.33.12.7:8080 today.",
+        "Please verify your card at secure-login.tk today.",
+    ],
+)
+def test_parse_reply_rejects_look_alike_and_numeric_hosts(text):
+    result, error = parse_reply(reply_json(text), sender="dana@example.com")
+    assert result is None
+    assert "link(s) or email address(es)" in error
+
+
 def test_rejection_error_does_not_echo_the_link():
     # The error text is fed back to the model and logged; it must not carry the
     # attacker-chosen link along with it.
@@ -120,6 +136,7 @@ def test_rejection_error_does_not_echo_the_link():
         "We will follow up at dana@example.com once the charge is reversed.",
         "We will follow up at DANA@Example.com shortly.",
         "This affects Node.js 18.2 and version 2.4.1 of the SDK, e.g. the CLI.",
+        "Build 10.4.1.300 fixed it; Привет, мы разбираемся с заказом 5567.",
         "Thanks for the details. I'm in touch with billing and will update you.",
     ],
 )
