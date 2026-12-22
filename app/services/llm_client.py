@@ -224,7 +224,12 @@ class LlmClient:
             if response.status_code == 200:
                 try:
                     content, usage = self._extract(response)
-                except (json.JSONDecodeError, UnicodeDecodeError, _MalformedBody) as exc:
+                except (
+                    json.JSONDecodeError,
+                    UnicodeDecodeError,
+                    RecursionError,
+                    _MalformedBody,
+                ) as exc:
                     # A 200 whose body is not decodable JSON, or is JSON of the wrong
                     # shape, is a broken provider response, not triage data. Record it
                     # as a failure so cost and outcome are accounted for and the breaker

@@ -69,6 +69,13 @@ def test_parse_rejects_non_json():
     assert "JSON" in error
 
 
+def test_parse_rejects_deeply_nested_json():
+    # json raises RecursionError, not JSONDecodeError, which would skip the repair call.
+    result, error = parse_triage("[" * 100_000)
+    assert result is None
+    assert "nested too deeply" in error
+
+
 def test_parse_ignores_extra_keys():
     raw = '{"intent":"bug","priority":"P2","sentiment":"neutral","summary":"s","extra":1}'
     result, error = parse_triage(raw)

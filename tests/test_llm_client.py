@@ -155,6 +155,20 @@ def test_malformed_200_body_recorded_as_api_error(db, make_llm_client, no_backof
     assert client.breaker._consecutive_failures == 1
 
 
+def test_deeply_nested_200_body_recorded_as_api_error(db, make_llm_client, no_backoff):
+    deep = '{"choices": ' + "[" * 100_000
+    handler = _count_handler(lambda _n, _r: httpx.Response(200, text=deep))
+    client = make_llm_client(handler)
+    with pytest.raises(ProviderError) as excinfo:
+        client.complete(db, MESSAGES, purpose="classify")
+    db.commit()
+
+    assert excinfo.value.outcome == "api_error"
+    from app.models import LlmCall
+
+    assert db.query(LlmCall).one().outcome == "api_error"
+
+
 def test_wrong_shape_200_body_recorded_as_api_error(db, make_llm_client, no_backoff):
     # Valid JSON of the wrong shape (a list, or choices that is not a list) must
     # fail like a malformed body instead of raising AttributeError in the worker.

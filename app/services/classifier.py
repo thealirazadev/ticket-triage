@@ -66,6 +66,8 @@ def parse_triage(content: str) -> tuple[TriageResult | None, str]:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         return None, f"invalid JSON: {exc}"
+    except RecursionError:
+        return None, "invalid JSON: nested too deeply"
     if not isinstance(data, dict):
         return None, "response was not a JSON object"
     try:
@@ -85,6 +87,8 @@ def parse_reply(content: str, sender: str | None = None) -> tuple[ReplyDraftResu
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         return None, f"invalid JSON: {exc}"
+    except RecursionError:
+        return None, "invalid JSON: nested too deeply"
     if not isinstance(data, dict):
         return None, "response was not a JSON object"
     try:

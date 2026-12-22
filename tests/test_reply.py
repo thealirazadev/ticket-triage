@@ -73,6 +73,12 @@ def test_parse_reply_rejects_non_json():
     assert "JSON" in error
 
 
+def test_parse_reply_rejects_deeply_nested_json():
+    result, error = parse_reply("[" * 100_000)
+    assert result is None
+    assert "nested too deeply" in error
+
+
 def test_parse_reply_rejects_missing_key():
     result, error = parse_reply('{"message": "hi"}')
     assert result is None
