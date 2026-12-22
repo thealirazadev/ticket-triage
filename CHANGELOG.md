@@ -23,6 +23,8 @@ tagged yet. This section records the initial feature set.
 
 ### Fixed
 
+- `GET /tickets` and `GET /reviews/pending` order tickets that share a
+  `created_at` by id, so paging through them no longer repeats or skips one.
 - A provider usage count that is not a non-negative integer (a string, a
   bool) is recorded as unknown instead of breaking the cost math, which used
   to drop the call's `llm_calls` row and send the ticket to `needs_human`.

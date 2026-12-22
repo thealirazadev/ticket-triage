@@ -65,7 +65,8 @@ def pending_reviews(
     """Tickets awaiting review (triaged or needs_human), oldest first."""
     stmt = select(Ticket).where(Ticket.status.in_(_PENDING_STATUSES))
     total = count_rows(db, stmt)
-    rows = db.scalars(stmt.order_by(Ticket.created_at).limit(limit).offset(offset)).all()
+    order = (Ticket.created_at, Ticket.id)  # id breaks ties so pages never overlap
+    rows = db.scalars(stmt.order_by(*order).limit(limit).offset(offset)).all()
     return TicketListOut(
         tickets=ticket_list_items(db, rows),
         total=total,

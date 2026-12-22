@@ -116,7 +116,9 @@ def list_tickets(
             stmt = stmt.where(Triage.priority == priority)
 
     total = count_rows(db, stmt)
-    rows = db.scalars(stmt.order_by(Ticket.created_at.desc()).limit(limit).offset(offset)).all()
+    # id breaks created_at ties, so a ticket cannot repeat or vanish between pages.
+    order = (Ticket.created_at.desc(), Ticket.id.desc())
+    rows = db.scalars(stmt.order_by(*order).limit(limit).offset(offset)).all()
     return TicketListOut(
         tickets=ticket_list_items(db, rows),
         total=total,

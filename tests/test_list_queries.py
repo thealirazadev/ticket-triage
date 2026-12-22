@@ -108,3 +108,17 @@ def test_page_items_keep_their_own_triage(client, db):
     assert by_status["q-triaged-1"]["triage"]["intent"] == "bug"
     assert by_status["q-triaged-0"]["triage"]["intent"] == "billing"
     assert by_status["q-needs_human-0"]["triage"] is None
+
+
+@pytest.mark.parametrize(
+    ("path", "newest_first"), [("/tickets", True), ("/reviews/pending", False)]
+)
+def test_pages_are_stable_when_tickets_share_a_created_at(client, db, path, newest_first):
+    _seed(db, 6)
+    db.query(Ticket).update({Ticket.created_at: datetime(2026, 1, 1, tzinfo=UTC)})
+    db.commit()
+
+    paged = [client.get(path, params={"limit": 2, "offset": o}).json() for o in (0, 2, 4)]
+    ids = [t["id"] for page in paged for t in page["tickets"]]
+
+    assert ids == sorted(ids, reverse=newest_first)
