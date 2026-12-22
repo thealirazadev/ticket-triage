@@ -362,3 +362,12 @@ def test_export_redact_masks_contact_details(client, db):
     assert line["subject"] == "Call me on [number]"
     assert line["body"] == "Send the invoice to redacted@example.com, card [number]. Order 12345."
     assert line["intent"] == "bug" and line["external_id"] == "t-redact"
+
+
+def test_redact_masks_addresses_with_non_ascii_characters():
+    from app.services.export import redact_text
+
+    text = "Write to josé@example.com or user@exämple.de, not ünïcode."
+    assert redact_text(text) == (
+        "Write to redacted@example.com or redacted@example.com, not ünïcode."
+    )

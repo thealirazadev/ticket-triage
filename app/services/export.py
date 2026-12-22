@@ -26,7 +26,9 @@ REDACTED_SENDER = "customer@example.com"
 REDACTED_EMAIL = "redacted@example.com"
 REDACTED_NUMBER = "[number]"
 
-_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+# \w, not [A-Za-z0-9]: an address with a non-ASCII local part or domain (josé@example.com,
+# user@exämple.de) is just as personal, and an ASCII-only class left it in the file unmasked.
+_EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+")
 # A run of at least eight digits, optionally led by + and broken by spaces, dots,
 # dashes, or parentheses: phone numbers, and card or account numbers as well.
 _PHONE = re.compile(r"\+?\d(?:[\s().-]*\d){7,}")
