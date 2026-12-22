@@ -94,6 +94,8 @@ def test_invalid_cap_settings_are_rejected_at_startup(monkeypatch, name, value):
         ("WORKER_CLAIM_TTL_SECONDS", "0"),
         ("CIRCUIT_FAILURE_THRESHOLD", "0"),
         ("CIRCUIT_COOLDOWN_SECONDS", "-1"),
+        ("EVAL_REGRESSION_THRESHOLD", "nan"),
+        ("EVAL_REGRESSION_THRESHOLD", "-0.1"),
     ],
 )
 def test_settings_that_cannot_work_are_rejected_at_startup(monkeypatch, name, value):

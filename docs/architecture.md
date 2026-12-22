@@ -300,4 +300,5 @@ External dependencies at runtime: the LLM provider API (network) and the databas
 
 `.env.example` mirrors this table with dummy values. The service refuses to start when a
 value cannot work: a timeout, poll interval, or claim TTL of zero or less, a negative retry
-count, price, or cooldown, or a circuit threshold below 1.
+count, price, cooldown, or eval regression threshold (or a NaN one), or a circuit threshold
+below 1.

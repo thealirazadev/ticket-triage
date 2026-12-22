@@ -59,7 +59,8 @@ class Settings(BaseSettings):
     circuit_cooldown_seconds: float = Field(default=60.0, ge=0)
 
     # Evals
-    eval_regression_threshold: float = 0.02
+    # NaN compares false against every drop, which would pass any regression.
+    eval_regression_threshold: float = Field(default=0.02, ge=0)
 
     # Logging
     log_level: str = "INFO"
