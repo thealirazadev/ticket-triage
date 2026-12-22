@@ -33,6 +33,10 @@ log = logging.getLogger("app.tickets")
 
 router = APIRouter(dependencies=[Depends(require_api_key)])
 
+# The largest OFFSET a 64-bit integer column type accepts. Larger values used to reach
+# the driver and fail there (SQLite: OverflowError; Postgres: bigint out of range) as a 500.
+MAX_OFFSET = 2**63 - 1
+
 
 def ingest_ticket(
     db: Session,
@@ -100,7 +104,7 @@ def list_tickets(
     intent: str | None = Query(default=None),
     priority: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=MAX_OFFSET),
 ) -> TicketListOut:
     _validate_filters(status=status, intent=intent, priority=priority)
     stmt = select(Ticket)

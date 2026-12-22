@@ -122,3 +122,9 @@ def test_pages_are_stable_when_tickets_share_a_created_at(client, db, path, newe
     ids = [t["id"] for page in paged for t in page["tickets"]]
 
     assert ids == sorted(ids, reverse=newest_first)
+
+
+@pytest.mark.parametrize("path", ["/tickets", "/reviews/pending"])
+def test_an_offset_past_64_bits_is_a_422_not_a_500(client, path):
+    assert client.get(path, params={"offset": str(2**63 - 1)}).status_code == 200
+    assert client.get(path, params={"offset": str(2**63)}).status_code == 422

@@ -12,7 +12,7 @@ from app.config import Settings
 from app.deps import get_db, parse_since, require_api_key, settings_dep
 from app.errors import InvalidStateError, NotFoundError
 from app.models import Correction, Ticket, utcnow
-from app.routers.tickets import count_rows, ticket_detail, ticket_list_items
+from app.routers.tickets import MAX_OFFSET, count_rows, ticket_detail, ticket_list_items
 from app.schemas.reviews import CorrectRequest, RetriageOut
 from app.schemas.tickets import TicketListOut, TicketOut
 from app.services.export import export_lines
@@ -60,7 +60,7 @@ def _transition(db: Session, ticket: Ticket, allowed: tuple[str, ...], **values:
 def pending_reviews(
     db: Session = Depends(get_db),
     limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=MAX_OFFSET),
 ) -> TicketListOut:
     """Tickets awaiting review (triaged or needs_human), oldest first."""
     stmt = select(Ticket).where(Ticket.status.in_(_PENDING_STATUSES))

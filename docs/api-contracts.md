@@ -157,7 +157,7 @@ Generic email-webhook JSON shape, mapped onto the same ticket. Unknown extra fie
 
 List tickets, newest first.
 
-- Query params (all optional): `status`, `queue`, `intent`, `priority` (enum-validated; `intent`/`priority` filter on the triage row), `limit` (1-200, default 50), `offset` (>= 0, default 0).
+- Query params (all optional): `status`, `queue`, `intent`, `priority` (enum-validated; `intent`/`priority` filter on the triage row), `limit` (1-200, default 50), `offset` (0 to 2^63 - 1, default 0; larger is a `422`).
 - Success `200`:
 
 ```json
@@ -184,7 +184,7 @@ List tickets, newest first.
 
 The review queue: tickets in `triaged` or `needs_human`, oldest first (work the backlog in arrival order).
 
-- Query params: `limit` (1-200, default 50), `offset`.
+- Query params: `limit` (1-200, default 50), `offset` (as for `GET /tickets`).
 - Success `200`: same envelope as `GET /tickets` (`tickets`, `total`, `limit`, `offset`); `needs_human` tickets show `triage: null` and their `triage_error`.
 - Errors: `401`.
 
